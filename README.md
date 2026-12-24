@@ -61,6 +61,7 @@ Todas pedem login e recebem JSON.
 | GET, POST | `/api/turmas/:id/aulas` |
 | GET, POST | `/api/turmas/:id/atividades` |
 | POST | `/api/turmas/importar` |
+| POST | `/api/turmas/materia` (professor escolhe turma e matéria) |
 | POST | `/api/acessos` |
 | GET | `/api/alunos/:id` |
 | POST | `/api/usuarios/:id/senha` |
