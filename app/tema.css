@@ -22,3 +22,8 @@
 .turmas h3 { font-size: 1.4rem }
 .estudantes { margin: 0; padding: 0; list-style: none; counter-reset: n; columns: 2 320px; column-gap: 2rem } .estudantes li { counter-increment: n; break-inside: avoid; border-bottom: 1px solid var(--linha); padding: .6rem 0 } .estudantes li::before { content: counter(n); display: inline-block; width: 2.2rem; color: var(--fraca); font-variant-numeric: tabular-nums }
 .pilha > .turmas { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)) }
+
+.editar { background: var(--papel); border: 1px solid var(--linha); border-radius: var(--raio); padding: .8rem 1rem; max-width: 560px } .editar summary { cursor: pointer; font-weight: 600; color: var(--cor) } .editar[open] summary { margin-bottom: 1rem } .editar .form + * { margin-top: 1rem }
+button.perigo { background: #a3261b; border-color: #a3261b; color: #fff } button.perigo:hover { background: #82190f } button.leve.perigo { background: none; color: #a3261b } button.leve.perigo:hover { background: #fbe9e7 } button.perigo:disabled { opacity: .5 }
+.confirmar { display: grid; gap: .7rem; justify-items: start; max-width: 420px }
+aside > .acao, aside > .confirmar { margin-top: .8rem }

@@ -2,7 +2,7 @@
 import { useRouter } from 'next/navigation'
 import { useState, type FormEvent, type ReactNode } from 'react'
 
-async function enviar(url: string, metodo: string, dados: unknown) {
+export async function enviar(url: string, metodo: string, dados: unknown) {
   const r = await fetch(url, { method: metodo, headers: { 'content-type': 'application/json' }, body: JSON.stringify(dados) })
     .catch(() => null)
   if (!r) return 'Sem conexão. Tente de novo.'

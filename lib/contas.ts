@@ -132,6 +132,13 @@ export async function criarUsuario(s: Sessao, d: z.infer<typeof novoUsuario>, tr
   return u
 }
 
+/** A escola de exemplo é usada por todos os visitantes: dá para criar, mas não para mudar nem apagar. */
+export async function conferirEscolaAberta(s: Sessao) {
+  if (process.env.DEMO !== '1') return
+  const [demo] = await consultar('select 1 from usuarios where escola_id = $1 and login = any($2::text[]) limit 1', [s.escolaId, app.exemplo.map((c) => c.email)])
+  if (demo) throw new ErroHttp(403, 'Na escola de demonstração não dá para mudar nem apagar, porque várias pessoas usam. Crie a sua escola para testar.')
+}
+
 /** Na demonstração pública, ninguém tranca as contas de teste para os próximos visitantes. */
 async function protegerDemo(id: string) {
   if (process.env.DEMO !== '1') return

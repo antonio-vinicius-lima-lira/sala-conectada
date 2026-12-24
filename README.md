@@ -39,7 +39,7 @@ Para recomeçar do zero, pare o sistema e apague a pasta `.dados`.
 npm test
 ```
 
-São 56 testes, que rodam em um PostgreSQL de verdade: embutido no computador e versão 16 no GitHub Actions.
+São 66 testes, que rodam em um PostgreSQL de verdade: embutido no computador e versão 16 no GitHub Actions.
 
 ## Como foi organizado
 
@@ -47,6 +47,7 @@ São 56 testes, que rodam em um PostgreSQL de verdade: embutido no computador e 
 |---|---|
 | `db/` | Tabelas e índices em SQL, aplicados em ordem por `lib/migrar.ts` |
 | `lib/sala.ts` | Regras do sistema e consultas SQL |
+| `lib/editar.ts` | Corrigir e apagar turma, matéria, atividade, aula e estudante |
 | `lib/contas.ts` | Escolas, usuários, login e limite do plano |
 | `lib/web.ts` | Sessão, permissão, validação e erros de todas as rotas |
 | `app/api/` | Rotas da API |
@@ -59,6 +60,9 @@ Todas pedem login e recebem JSON, menos o envio de arquivo, que recebe o arquivo
 | Método | Rota |
 |---|---|
 | GET, POST | `/api/turmas` |
+| PATCH, DELETE | `/api/turmas/:id` (matéria) |
+| PATCH, DELETE | `/api/salas` (turma com todas as matérias) |
+| POST, DELETE | `/api/salas/alunos` |
 | GET, POST | `/api/turmas/:id/alunos` |
 | GET, POST | `/api/turmas/:id/aulas` |
 | GET, POST | `/api/turmas/:id/atividades` |
@@ -67,7 +71,9 @@ Todas pedem login e recebem JSON, menos o envio de arquivo, que recebe o arquivo
 | POST | `/api/turmas/importar` |
 | POST | `/api/turmas/materia` (professor escolhe turma e matéria) |
 | POST | `/api/acessos` |
-| GET | `/api/alunos/:id` |
+| GET, PATCH | `/api/alunos/:id` |
+| PATCH, DELETE | `/api/atividades/:id` |
+| DELETE | `/api/aulas/:id` |
 | POST | `/api/usuarios/:id/senha` |
 | PUT | `/api/senha` |
 | PUT | `/api/atividades/:id/entrega` |
@@ -79,6 +85,7 @@ Todas pedem login e recebem JSON, menos o envio de arquivo, que recebe o arquivo
 - **A planilha é lida no navegador** e só nome, turma e disciplina vão para o servidor. A importação é tudo ou nada e pode ser repetida sem duplicar.
 - **A chamada inteira é gravada em uma transação.** Refazer a do mesmo dia corrige a anterior (`on conflict do update`).
 - **O arquivo do chat é conferido pelo conteúdo**, não só pelo nome, e cada abertura verifica de novo a matrícula. Arquivos com macro são recusados.
+- **Apagar avisa antes o que some junto** e pede o nome quando há notas. Tirar um estudante da turma guarda as notas, que voltam se ele voltar.
 - **O gestor só olha, por padrão.** `rota`, em `lib/web.ts`, recusa qualquer ação dele que não esteja liberada por escrito.
 - **O aluno só recebe a própria nota.** O filtro fica no SQL, não na tela (`boletim`, em `lib/sala.ts`).
 - **Atividade vencida sem entrega conta zero** na média; atividade ainda não corrigida não conta.

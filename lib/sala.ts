@@ -19,6 +19,8 @@ export interface Turma { professorId: string; id: string; nome: string; discipli
 const ENSINA = `('${ENSINAM.join("', '")}')`
 const VISIVEL = `t.escola_id = $1 and ($3 in ('gestor', 'secretaria') or t.professor_id = $2::uuid
   or exists (select 1 from matriculas m where m.turma_id = t.id and m.aluno_id = $2::uuid))`
+// Entrega de quem saiu da turma fica guardada, mas não conta.
+const MATRICULADO = 'exists (select 1 from matriculas m where m.turma_id = a.turma_id and m.aluno_id = e.aluno_id)'
 const quem = (s: Sessao) => [s.escolaId, s.usuarioId, s.papel]
 
 export interface TurmaDoCurso { nome: string; ano: number; curso: string; alunos: number }
@@ -51,14 +53,14 @@ export async function buscarTurma(s: Sessao, id: string) {
   return t
 }
 
-async function conferirPapel(s: Sessao, id: string, papel: 'professor' | 'aluno') {
+export async function conferirPapel(s: Sessao, id: string, papel: 'professor' | 'aluno') {
   const [u] = await consultar('select 1 from usuarios where escola_id = $1 and id = $2 and ativo and papel = any($3::text[])',
     [s.escolaId, id, papel === 'professor' ? ENSINAM : [papel]])
   if (!u) throw new ErroHttp(422, `Escolha um ${papel} ativo desta escola`)
 }
 
 /** Ver a turma não basta: chamada, atividade e nota são só de quem dá a aula. */
-async function conferirDocente(s: Sessao, turma: string) {
+export async function conferirDocente(s: Sessao, turma: string) {
   const t = await buscarTurma(s, turma)
   if (t.professorId !== s.usuarioId || !ENSINAM.includes(s.papel)) throw proibido()
 }
@@ -209,7 +211,7 @@ export async function listarAtividades(s: Sessao, turma: string) {
   return consultar<{ id: string; titulo: string; prazo: string; valor: number; vencida: boolean; entregas: number; corrigidas: number; entregue: boolean; nota: number | null }>(
     `select a.id, a.titulo, a.prazo, a.valor, a.prazo < hoje() vencida, count(e.*) entregas, count(e.nota) corrigidas,
             coalesce(bool_or(e.aluno_id = $2), false) entregue, max(e.nota) filter (where e.aluno_id = $2) nota
-       from atividades a left join entregas e on e.atividade_id = a.id
+       from atividades a left join entregas e on e.atividade_id = a.id and ${MATRICULADO}
       where a.turma_id = $1 group by a.id order by a.prazo desc, a.criada_em desc`, [turma, s.usuarioId])
 }
 
@@ -256,7 +258,7 @@ export async function corrigir(s: Sessao, atividade: string, d: z.infer<typeof n
 
 export const aCorrigir = (s: Sessao) => consultar<{ id: string; titulo: string; turma: string; n: number }>(
   `select a.id, a.titulo, t.nome || ' · ' || t.disciplina turma, count(*) n from entregas e join atividades a on a.id = e.atividade_id
-     join turmas t on t.id = a.turma_id where t.professor_id = $1 and e.nota is null group by a.id, t.id order by a.prazo`, [s.usuarioId])
+     join turmas t on t.id = a.turma_id where t.professor_id = $1 and e.nota is null and ${MATRICULADO} group by a.id, t.id order by a.prazo`, [s.usuarioId])
 
 export const importacao = z.object({
   ano: z.coerce.number().int().min(2000).max(2100),
