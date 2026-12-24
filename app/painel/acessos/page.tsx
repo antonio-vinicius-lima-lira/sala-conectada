@@ -1,3 +1,4 @@
+import { CADASTRO } from '../../../lib/config.ts'
 import { Acao } from '../../../components/Formulario.tsx'
 import { GerarAcessos } from '../../../components/Acessos.tsx'
 import { NovaSenha } from '../../../components/NovaSenha.tsx'
@@ -7,7 +8,7 @@ import { exigir } from '../../../lib/web.ts'
 export const metadata = { title: 'Contas dos alunos' }
 
 export default async function Acessos({ searchParams }: { searchParams: Promise<{ turma?: string }> }) {
-  const s = await exigir('gestor')
+  const s = await exigir(CADASTRO)
   const turmas = await nomesDeTurma(s)
   const pedida = (await searchParams).turma
   const turma = pedida === '' || (pedida && turmas.includes(pedida)) ? pedida : turmas[0] ?? ''

@@ -1,7 +1,7 @@
 import { z } from 'zod'
-import { app, type Papel } from './config.ts'
+import { app, CADASTRO, type Papel } from './config.ts'
 import { banco, consultar, type Conexao } from './db.ts'
-import { ErroHttp, naoEncontrado } from './erros.ts'
+import { ErroHttp, naoEncontrado, proibido } from './erros.ts'
 import { LOCAL, tentar, type Origem } from './limite.ts'
 import { conferirSenha, gerarHash, hashAntigo, hashToken, novoToken, senhaFraca, senhaInicial } from './senha.ts'
 
@@ -108,9 +108,23 @@ export async function sairDosOutros(s: Sessao, token: string) {
 export const fecharSessao = (token: string) => consultar('delete from sessoes where token_hash = $1', [hashToken(token)])
 
 export const listarUsuarios = (s: Sessao) =>
-  consultar(`select id, nome, login, papel, ativo from usuarios where escola_id = $1 and papel <> 'aluno' order by nome`, [s.escolaId])
+  consultar<{ id: string; nome: string; login: string; papel: Papel; ativo: boolean }>(`select id, nome, login, papel, ativo from usuarios where escola_id = $1 and papel <> 'aluno' order by nome`, [s.escolaId])
+
+export const temCadastro = async (s: Sessao) =>
+  (await consultar('select 1 from usuarios where escola_id = $1 and papel = $2 and ativo limit 1', [s.escolaId, CADASTRO])).length > 0
+
+/** O administrativo cuida de todas as contas. O gestor só mexe na conta do administrativo, para a escola não ficar trancada. */
+async function conferirConta(s: Sessao, id: string, papelDoAlvo?: string) {
+  if (s.papel !== CADASTRO && s.papel !== 'gestor') throw proibido()
+  const papel = papelDoAlvo ?? (await consultar<{ papel: string }>('select papel from usuarios where escola_id = $1 and id = $2', [s.escolaId, id]))[0]?.papel
+  if (!papel) throw naoEncontrado('Usuário')
+  if (s.papel === 'gestor' && papel !== CADASTRO) throw new ErroHttp(403, 'O gestor acompanha, mas não altera. Peça ao administrativo.')
+  return papel
+}
 
 export async function criarUsuario(s: Sessao, d: z.infer<typeof novoUsuario>, trocar = true) {
+  await conferirConta(s, '', d.papel)
+  if (s.papel === 'gestor' && await temCadastro(s)) throw new ErroHttp(403, 'A escola já tem administrativo. Peça a ele para criar as contas.')
   exigirSenhaForte(d.senha, [d.nome, d.email])
   const [u] = await consultar<{ id: string }>(
     'insert into usuarios (escola_id, nome, login, senha_hash, papel, trocar_senha) values ($1, $2, $3, $4, $5, $6) returning id',
@@ -127,10 +141,22 @@ async function protegerDemo(id: string) {
 
 export async function mudarAcesso(s: Sessao, id: string, ativo: boolean) {
   if (id === s.usuarioId) throw new ErroHttp(422, 'Você não pode bloquear o próprio acesso')
+  const papel = await conferirConta(s, id)
+  if (papel === 'gestor') throw new ErroHttp(403, 'A conta do gestor não pode ser bloqueada')
   await protegerDemo(id)
   const [u] = await consultar('update usuarios set ativo = $3 where escola_id = $1 and id = $2 returning id', [s.escolaId, id, ativo])
   if (!u) throw naoEncontrado('Usuário')
   if (!ativo) await consultar('delete from sessoes where usuario_id = $1', [id])
+}
+
+/** Quem criou a escola e faz tudo sozinho troca o papel de gestor pelo de administrativo, que também dá aula. */
+export async function assumirCadastro(s: Sessao) {
+  if (s.papel !== 'gestor') throw proibido()
+  await protegerDemo(s.usuarioId)
+  const [u] = await consultar(
+    `update usuarios set papel = $3 where id = $1 and papel = 'gestor'
+        and not exists (select 1 from usuarios where escola_id = $2 and papel = $3 and ativo) returning id`, [s.usuarioId, s.escolaId, CADASTRO])
+  if (!u) throw new ErroHttp(409, 'A escola já tem administrativo')
 }
 
 /** Trava a linha da escola antes de contar: dois cadastros ao mesmo tempo não furam o limite do plano. */
@@ -179,6 +205,7 @@ export async function gerarAcessos(s: Sessao, ids: string[]): Promise<Acesso[]> 
 
 export async function redefinirSenha(s: Sessao, id: string): Promise<Acesso> {
   if (id === s.usuarioId) throw new ErroHttp(422, 'Troque a própria senha em “Minha senha”')
+  await conferirConta(s, id)
   await protegerDemo(id)
   const senha = senhaInicial()
   const [u] = await consultar<{ nome: string; login: string }>(

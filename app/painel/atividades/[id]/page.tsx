@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Campo, data, num } from '../../../../components/Campo.tsx'
 import { Formulario } from '../../../../components/Formulario.tsx'
+import { ENSINAM } from '../../../../lib/config.ts'
 import { buscarAtividade, listarEntregas } from '../../../../lib/sala.ts'
 import { exigir, ou404 } from '../../../../lib/web.ts'
 
@@ -26,7 +27,7 @@ export default async function Atividade({ params }: { params: Promise<{ id: stri
         <article key={e.alunoId} className="resposta">
           <div className="cabeca"><h3>{e.aluno}</h3><span className={`etiqueta ${e.nota !== null ? 'boa' : ''}`}>{e.nota !== null ? `Nota ${num(e.nota)}` : e.resposta ? `Entregue em ${data(e.enviada_em!)}` : 'Sem entrega'}</span></div>
           {e.resposta && <><blockquote>{e.resposta}</blockquote>
-            {a.professorId === s.usuarioId && <Formulario className="linha" url={`/api/atividades/${id}/notas`} metodo="PUT" botao={e.nota !== null ? 'Atualizar nota' : 'Dar nota'} sucesso="Nota salva">
+            {a.professorId === s.usuarioId && ENSINAM.includes(s.papel) && <Formulario className="linha" url={`/api/atividades/${id}/notas`} metodo="PUT" botao={e.nota !== null ? 'Atualizar nota' : 'Dar nota'} sucesso="Nota salva">
               <input type="hidden" name="aluno" value={e.alunoId} />
               <Campo rotulo="Nota" name="nota" type="number" min={0} max={a.valor} step="0.1" defaultValue={e.nota ?? ''} />
               <Campo rotulo="Comentário"><input name="devolutiva" defaultValue={e.devolutiva ?? ''} /></Campo></Formulario>}</>}

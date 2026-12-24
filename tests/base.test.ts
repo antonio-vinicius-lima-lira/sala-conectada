@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'vitest'
-import { app } from '../lib/config.ts'
+import { CADASTRO } from '../lib/config.ts'
 import { abrirSessao, buscarSessao, criarEscola, criarUsuario, entrar, listarUsuarios, mudarAcesso, novaEscola } from '../lib/contas.ts'
 import { consultar, usarBancoDeTeste, type Banco } from '../lib/db.ts'
 import { migrar } from '../lib/migrar.ts'
@@ -31,14 +31,14 @@ test('bloqueia depois de 5 senhas erradas', async () => {
 test('uma escola não vê nem altera usuários da outra', async () => {
   const s1 = await sessaoDe((await escola('c@teste.br')).usuarioId)
   const s2 = await sessaoDe((await escola('d@teste.br')).usuarioId)
-  const u = await criarUsuario(s1, { nome: 'Pessoa', email: 'p@teste.br', senha: 'senha-forte', papel: app.papeis[1] })
+  const u = await criarUsuario(s1, { nome: 'Pessoa', email: 'p@teste.br', senha: 'senha-forte', papel: CADASTRO })
   expect((await listarUsuarios(s2)).map((x) => x.id)).not.toContain(u.id)
   await expect(mudarAcesso(s2, u.id, false)).rejects.toMatchObject({ status: 404 })
 })
 
 test('bloquear o acesso derruba a sessão aberta', async () => {
   const s = await sessaoDe((await escola('e@teste.br')).usuarioId)
-  const u = await criarUsuario(s, { nome: 'Pessoa', email: 'q@teste.br', senha: 'senha-forte', papel: app.papeis[1] })
+  const u = await criarUsuario(s, { nome: 'Pessoa', email: 'q@teste.br', senha: 'senha-forte', papel: CADASTRO })
   const token = await abrirSessao(u.id)
   await mudarAcesso(s, u.id, false)
   expect(await buscarSessao(token)).toBeNull()

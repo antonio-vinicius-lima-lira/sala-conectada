@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Campo, data, num } from '../../../../components/Campo.tsx'
 import { Formulario } from '../../../../components/Formulario.tsx'
+import { CADASTRO, ENSINAM } from '../../../../lib/config.ts'
 import { consultar } from '../../../../lib/db.ts'
 import { alunosForaDaTurma, boletim, buscarTurma, listarAtividades, listarAulas } from '../../../../lib/sala.ts'
 import { exigir, ou404 } from '../../../../lib/web.ts'
@@ -12,15 +13,15 @@ export default async function Turma({ params }: { params: Promise<{ id: string }
   const { id } = await params
   const t = await ou404(buscarTurma(s, id))
   const [notas, aulas, atividades, fora, [{ hoje }]] = await Promise.all([
-    boletim(s, id), listarAulas(s, id), listarAtividades(s, id), s.papel === 'gestor' ? alunosForaDaTurma(s, id) : [], consultar('select hoje() hoje')])
-  const professor = t.professorId === s.usuarioId; const aluno = s.papel === 'aluno'; const eu = notas[0]
+    boletim(s, id), listarAulas(s, id), listarAtividades(s, id), s.papel === CADASTRO ? alunosForaDaTurma(s, id) : [], consultar('select hoje() hoje')])
+  const professor = t.professorId === s.usuarioId && ENSINAM.includes(s.papel); const aluno = s.papel === 'aluno'; const eu = notas[0]
   return (
     <>
-      <div><p><Link href="/painel">Turmas</Link></p><h1>{t.disciplina}</h1><p>{t.nome}, {t.ano}. {t.professor}</p>
+      <div><p><Link href="/painel/materias">Matérias</Link></p><h1>{t.disciplina}</h1><p>{t.nome}, {t.ano}. {t.professor}</p>
         {(professor || aluno) && <p className="entrada"><Link className="botao" href={`/painel/turmas/${id}/chat`}>Chat da turma</Link></p>}</div>
       {aluno && eu && <dl className="numeros"><div><dd>{eu.media === null ? '–' : num(eu.media)}</dd><dt>Minha média, de 0 a 10</dt></div>
         <div><dd>{eu.frequencia === null ? '–' : `${eu.frequencia}%`}</dd><dt>Minha frequência</dt></div><div><dd>{eu.faltas}</dd><dt>Minhas faltas</dt></div></dl>}
-      <div className={aluno ? 'pilha' : 'colunas'}>
+      <div className={professor || s.papel === CADASTRO ? 'colunas' : 'pilha'}>
         <div>
           <h2>Atividades</h2>
           {atividades.length ? <ul className="lista">{atividades.map((a) => (
@@ -48,7 +49,7 @@ export default async function Turma({ params }: { params: Promise<{ id: string }
               <Campo rotulo="Título" name="titulo" /><Campo rotulo="O que fazer"><textarea name="descricao" rows={4} required /></Campo>
               <Campo rotulo="Prazo" name="prazo" type="date" min={hoje} /><Campo rotulo="Valor" name="valor" type="number" min="0.5" step="0.5" defaultValue={10} />
             </Formulario></aside></div>}
-        {s.papel === 'gestor' && !professor && <aside><h2>Matricular aluno</h2>
+        {s.papel === CADASTRO && !professor && <aside><h2>Matricular aluno</h2>
           {fora.length ? <Formulario url={`/api/turmas/${id}/alunos`} botao="Matricular" sucesso="Aluno matriculado">
             <Campo rotulo="Aluno"><select name="aluno">{fora.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}</select></Campo>
           </Formulario> : <p>Todos os alunos da escola já estão nesta turma.</p>}</aside>}

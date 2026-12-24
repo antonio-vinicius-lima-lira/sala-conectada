@@ -1,3 +1,4 @@
+import { ENSINAM } from '../../../../lib/config.ts'
 import { TIPOS } from '../../../../lib/arquivos.ts'
 import { apagarMensagem, baixarAnexo } from '../../../../lib/chat.ts'
 import { rota } from '../../../../lib/web.ts'
@@ -13,4 +14,4 @@ export const GET = rota([], async ({ sessao, params }) => {
     },
   })
 })
-export const DELETE = rota(['professor', 'gestor'], ({ sessao, params }) => apagarMensagem(sessao, params.id))
+export const DELETE = rota(ENSINAM, ({ sessao, params }) => apagarMensagem(sessao, params.id))

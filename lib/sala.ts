@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ENSINAM } from './config.ts'
 import { conferirLimite, texto, type Sessao } from './contas.ts'
 import { banco, consultar, type Conexao } from './db.ts'
 import { ErroHttp, naoEncontrado, proibido } from './erros.ts'
@@ -15,9 +16,26 @@ export const novaNota = z.object({ aluno: z.uuid(), nota: z.coerce.number().min(
 export interface Turma { professorId: string; id: string; nome: string; disciplina: string; ano: number; professor: string; alunos: number }
 
 // Regra de acesso em um lugar só: gestor e administrativo veem todas, professor as que dá, aluno as que cursa.
+const ENSINA = `('${ENSINAM.join("', '")}')`
 const VISIVEL = `t.escola_id = $1 and ($3 in ('gestor', 'secretaria') or t.professor_id = $2::uuid
   or exists (select 1 from matriculas m where m.turma_id = t.id and m.aluno_id = $2::uuid))`
 const quem = (s: Sessao) => [s.escolaId, s.usuarioId, s.papel]
+
+export interface TurmaDoCurso { nome: string; ano: number; curso: string; alunos: number }
+
+/** Uma linha por turma, sem repetir por matéria. O professor vê só as turmas em que dá aula. */
+export const turmasPorCurso = (s: Sessao) => consultar<TurmaDoCurso>(
+  `select t.nome, t.ano, max(t.curso) curso, count(distinct m.aluno_id) alunos from turmas t left join matriculas m on m.turma_id = t.id
+    where ${VISIVEL} group by t.nome, t.ano order by max(t.curso) = '', max(t.curso), t.ano desc, t.nome`, quem(s))
+
+export async function estudantesDaTurma(s: Sessao, nome: string, ano: number) {
+  const turma = (await turmasPorCurso(s)).find((t) => t.nome === nome && t.ano === ano)
+  if (!turma) throw naoEncontrado('Turma')
+  const estudantes = await consultar<{ id: string; nome: string }>(
+    `select distinct u.id, u.nome from turmas t join matriculas m on m.turma_id = t.id join usuarios u on u.id = m.aluno_id
+      where ${VISIVEL} and t.nome = $4 and t.ano = $5 order by u.nome`, [...quem(s), nome, ano])
+  return { ...turma, estudantes }
+}
 
 export const listarTurmas = (s: Sessao) => consultar<Turma>(
   `select t.id, t.nome, t.disciplina, t.ano, t.professor_id "professorId", u.nome professor,
@@ -33,30 +51,31 @@ export async function buscarTurma(s: Sessao, id: string) {
   return t
 }
 
-// O gestor também pode dar aula: em escola pequena é a mesma pessoa.
-const ENSINAM = ['professor', 'gestor']
-
 async function conferirPapel(s: Sessao, id: string, papel: 'professor' | 'aluno') {
-  const [u] = await consultar('select 1 from usuarios where escola_id = $1 and id = $2 and papel = any($3::text[]) and ativo',
-    [s.escolaId, id, papel === 'professor' ? ENSINAM : ['aluno']])
+  const [u] = await consultar('select 1 from usuarios where escola_id = $1 and id = $2 and ativo and papel = any($3::text[])',
+    [s.escolaId, id, papel === 'professor' ? ENSINAM : [papel]])
   if (!u) throw new ErroHttp(422, `Escolha um ${papel} ativo desta escola`)
 }
 
 /** Ver a turma não basta: chamada, atividade e nota são só de quem dá a aula. */
 async function conferirDocente(s: Sessao, turma: string) {
   const t = await buscarTurma(s, turma)
-  if (t.professorId !== s.usuarioId) throw proibido()
+  if (t.professorId !== s.usuarioId || !ENSINAM.includes(s.papel)) throw proibido()
 }
 
 interface NovaMateria { nome: string; ano: number; curso: string; disciplina: string; professor: string }
 
 /** Cria a matéria na turma. Se a turma já existe no ano, vale o curso dela e os alunos entram junto. */
 async function abrirMateria(c: Conexao, s: Sessao, d: NovaMateria) {
-  await conferirLimite(c, s, 'turmas')
-  const irmas = await c.query<{ curso: string; disciplina: string; professor: string }>(
-    'select t.curso, t.disciplina, u.nome professor from turmas t join usuarios u on u.id = t.professor_id where t.escola_id = $1 and t.nome = $2 and t.ano = $3', [s.escolaId, d.nome, d.ano])
+  const irmas = await c.query<{ id: string; curso: string; disciplina: string; professor: string; ensina: boolean }>(
+    `select t.id, t.curso, t.disciplina, u.nome professor, u.papel in ${ENSINA} and u.ativo ensina from turmas t join usuarios u on u.id = t.professor_id where t.escola_id = $1 and t.nome = $2 and t.ano = $3`, [s.escolaId, d.nome, d.ano])
   const ja = irmas.find((i) => i.disciplina.toLocaleLowerCase('pt-BR') === d.disciplina.toLocaleLowerCase('pt-BR'))
+  if (ja && !ja.ensina) { // quem dava a aula saiu ou não é professor: a matéria passa para o novo, com notas e faltas
+    await c.query('update turmas set professor_id = $2 where id = $1', [ja.id, d.professor])
+    return { id: ja.id }
+  }
   if (ja) throw new ErroHttp(409, `${d.disciplina} já existe nessa turma, com ${ja.professor}`)
+  await conferirLimite(c, s, 'turmas')
   const [t] = await c.query<{ id: string }>(
     'insert into turmas (escola_id, nome, disciplina, ano, professor_id, curso) values ($1, $2, $3, $4, $5, $6) returning id',
     [s.escolaId, d.nome, d.disciplina, d.ano, d.professor, irmas.length ? irmas[0].curso : nomeDoCurso(d.curso)])
@@ -77,8 +96,9 @@ export interface Sala { nome: string; ano: number; curso: string; disciplinas: s
 
 /** Turmas do ano mais recente, para escolher. Traz só nome, curso e matérias, não os alunos. */
 export const listarSalas = (s: Sessao) => consultar<Sala>(
-  `select nome, ano, max(curso) curso, array_agg(disciplina order by disciplina) disciplinas from turmas
-    where escola_id = $1 and ano = (select max(ano) from turmas where escola_id = $1) group by nome, ano order by nome`, [s.escolaId])
+  `select t.nome, ano, max(curso) curso, coalesce(array_agg(disciplina order by disciplina) filter (where u.papel in ${ENSINA} and u.ativo), '{}') disciplinas
+     from turmas t join usuarios u on u.id = t.professor_id
+    where t.escola_id = $1 and ano = (select max(ano) from turmas where escola_id = $1) group by t.nome, ano order by t.nome`, [s.escolaId])
 
 /** O professor escolhe a turma e a matéria. */
 export async function assumirMateria(s: Sessao, d: z.infer<typeof novaMateria>) {
@@ -101,7 +121,7 @@ export const alunosForaDaTurma = (s: Sessao, turma: string) => consultar<{ id: s
       and not exists (select 1 from matriculas m where m.turma_id = $2 and m.aluno_id = u.id) order by nome`, [s.escolaId, turma])
 
 export const listarProfessores = (s: Sessao) => consultar<{ id: string; nome: string }>(
-  `select id, nome from usuarios where escola_id = $1 and papel = any($2::text[]) and ativo order by nome`, [s.escolaId, ENSINAM])
+  `select id, nome from usuarios where escola_id = $1 and papel in ${ENSINA} and ativo order by nome`, [s.escolaId])
 
 export interface Desempenho { id: string; nome: string; turmaId: string; turma: string; disciplina: string; media: number | null; aulas: number; faltas: number; frequencia: number | null }
 

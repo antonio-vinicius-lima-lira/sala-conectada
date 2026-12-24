@@ -6,7 +6,7 @@ import { consultar, usarBancoDeTeste, type Banco } from '../lib/db.ts'
 import { migrar } from '../lib/migrar.ts'
 import { criarTurma, matricular } from '../lib/sala.ts'
 
-let b: Banco, gestor: Sessao, prof: Sessao, outroProf: Sessao, sec: Sessao, dentro: Sessao, fora: Sessao, estranho: Sessao, turma: string
+let b: Banco, gestor: Sessao, adm: Sessao, prof: Sessao, outroProf: Sessao, sec: Sessao, dentro: Sessao, fora: Sessao, estranho: Sessao, turma: string
 const senha = 'senha-forte'
 const como = async (id: string) => (await buscarSessao(await abrirSessao(id)))!
 const pdf = new TextEncoder().encode('%PDF-1.4\nconteudo')
@@ -17,11 +17,12 @@ beforeAll(async () => {
   b = await usarBancoDeTeste(); await migrar(b)
   gestor = await como((await criarEscola({ escola: 'Um', nome: 'G', email: 'g@t.br', senha })).usuarioId)
   estranho = await como((await criarEscola({ escola: 'Dois', nome: 'H', email: 'h@t.br', senha })).usuarioId)
-  const criar = async (nome: string, papel: 'professor' | 'aluno' | 'secretaria') => como((await criarUsuario(gestor, { nome, email: `${nome}@t.br`, senha, papel })).id)
-  prof = await criar('prof', 'professor'); outroProf = await criar('outro', 'professor'); sec = await criar('sec', 'secretaria')
+  adm = await como((await criarUsuario(gestor, { nome: 'sec', email: 'sec@t.br', senha, papel: 'secretaria' })).id); sec = adm
+  const criar = async (nome: string, papel: 'professor' | 'aluno') => como((await criarUsuario(adm, { nome, email: `${nome}@t.br`, senha, papel })).id)
+  prof = await criar('prof', 'professor'); outroProf = await criar('outro', 'professor');
   dentro = await criar('dentro', 'aluno'); fora = await criar('fora', 'aluno')
-  turma = (await criarTurma(gestor, { turma: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
-  await matricular(gestor, turma, dentro.usuarioId)
+  turma = (await criarTurma(adm, { turma: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
+  await matricular(adm, turma, dentro.usuarioId)
 })
 afterAll(() => b.fechar())
 
@@ -51,7 +52,7 @@ test('só o professor da turma escreve e apaga', async () => {
 
 test('sair da turma tira o acesso', async () => {
   const { id } = await enviar()
-  await matricular(gestor, turma, fora.usuarioId)
+  await matricular(adm, turma, fora.usuarioId)
   await expect(baixarAnexo(fora, id)).resolves.toBeTruthy()
   await consultar('delete from matriculas where turma_id = $1 and aluno_id = $2', [turma, fora.usuarioId])
   await expect(baixarAnexo(fora, id)).rejects.toMatchObject({ status: 404 })

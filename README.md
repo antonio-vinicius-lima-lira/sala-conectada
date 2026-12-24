@@ -13,9 +13,10 @@ Projeto de portfólio de Antônio Vinicius Lima Lira, inspirado na rotina de uma
 - **Professor:** faz a chamada, cria atividades e corrige com comentário.
 - **Chat da turma:** só o professor escreve e envia PDF, Word e Excel; só os alunos matriculados leem e abrem.
 - **Aluno:** vê o que vence primeiro, entrega, reenvia até o prazo e acompanha média e frequência.
-- **Administrativo:** consulta chamada, notas e faltas de toda a escola, sem alterar.
+- **Administrativo:** importa turmas e alunos de uma planilha do Excel (colunas Nome, Turma e, se quiser, Curso e Disciplinas), cria contas, turmas e matrículas, e consulta chamada, notas e faltas. O plano grátis vai até 20 turmas.
 - **Contas individuais:** login e senha inicial por aluno, em bilhetes para imprimir, com troca obrigatória no primeiro acesso.
-- **Gestor:** importa turmas e alunos de uma planilha do Excel (colunas Nome, Turma e, se quiser, Disciplinas), cria usuários, turmas e matrículas. O plano grátis vai até 20 turmas.
+- **Uma pessoa, dois papéis:** o administrativo também pode dar aula com a mesma conta.
+- **Gestor:** acompanha tudo e não altera nada. A exceção é a conta do administrativo: ele cria a primeira e pode gerar senha ou bloquear.
 
 É um SaaS: cada escola cria a própria conta, tem um plano com limite e só enxerga os próprios dados. A cobrança do plano pago ainda não foi implementada.
 
@@ -38,7 +39,7 @@ Para recomeçar do zero, pare o sistema e apague a pasta `.dados`.
 npm test
 ```
 
-São 47 testes, que rodam em um PostgreSQL de verdade: embutido no computador e versão 16 no GitHub Actions.
+São 56 testes, que rodam em um PostgreSQL de verdade: embutido no computador e versão 16 no GitHub Actions.
 
 ## Como foi organizado
 
@@ -78,6 +79,7 @@ Todas pedem login e recebem JSON, menos o envio de arquivo, que recebe o arquivo
 - **A planilha é lida no navegador** e só nome, turma e disciplina vão para o servidor. A importação é tudo ou nada e pode ser repetida sem duplicar.
 - **A chamada inteira é gravada em uma transação.** Refazer a do mesmo dia corrige a anterior (`on conflict do update`).
 - **O arquivo do chat é conferido pelo conteúdo**, não só pelo nome, e cada abertura verifica de novo a matrícula. Arquivos com macro são recusados.
+- **O gestor só olha, por padrão.** `rota`, em `lib/web.ts`, recusa qualquer ação dele que não esteja liberada por escrito.
 - **O aluno só recebe a própria nota.** O filtro fica no SQL, não na tela (`boletim`, em `lib/sala.ts`).
 - **Atividade vencida sem entrega conta zero** na média; atividade ainda não corrigida não conta.
 - **Uma escola não acessa dados da outra.** As consultas filtram pela escola da sessão, e chaves estrangeiras compostas (`escola_id, id`) ligam os cadastros principais, então o banco recusa misturas nelas.

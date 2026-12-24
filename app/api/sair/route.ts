@@ -8,4 +8,4 @@ export const POST = rota('publica', async () => {
 })
 
 /** Encerra as sessões dos outros aparelhos e mantém a atual. */
-export const DELETE = rota([], async ({ sessao }) => sairDosOutros(sessao, (await lerCookie())!))
+export const DELETE = rota([], async ({ sessao }) => sairDosOutros(sessao, (await lerCookie())!), { gestorPode: true })

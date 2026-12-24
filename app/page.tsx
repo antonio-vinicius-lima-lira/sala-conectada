@@ -12,7 +12,8 @@ export default function Inicio() {
       <section className="quem-usa">
         <div><h2>Professor</h2><p>Faz a chamada, cria atividades com prazo e corrige com devolutiva.</p></div>
         <div><h2>Aluno</h2><p>Vê o que vence primeiro, entrega e acompanha a própria média e frequência.</p></div>
-        <div><h2>Gestor</h2><p>Cria turmas, usuários e matrículas. O plano grátis vai até 20 turmas.</p></div>
+        <div><h2>Administrativo</h2><p>Cadastra turmas, matrículas e contas. O plano grátis vai até 20 turmas.</p></div>
+        <div><h2>Gestor</h2><p>Acompanha turmas, chamada, notas e faltas de toda a escola, sem alterar.</p></div>
       </section>
       <footer>Projeto de portfólio de Antônio Vinicius Lima Lira. Os dados de exemplo são fictícios.</footer>
     </main>

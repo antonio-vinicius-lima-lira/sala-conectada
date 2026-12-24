@@ -56,7 +56,7 @@ export async function ou404<T>(p: Promise<T>): Promise<T> {
 interface Contexto<P> { sessao: Sessao; params: P; corpo: <T>(esquema: ZodType<T>) => Promise<T>; req: Request }
 
 /** Envolve as rotas da API: sessão, perfil, validação e erros ficam em um lugar só. */
-export function rota<P = Record<string, string>>(papeis: Papel[] | 'publica', fn: (c: Contexto<P>) => Promise<unknown>, { comSenhaInicial = false, tipo = 'application/json' } = {}) {
+export function rota<P = Record<string, string>>(papeis: Papel[] | 'publica', fn: (c: Contexto<P>) => Promise<unknown>, { comSenhaInicial = false, gestorPode = false, tipo = 'application/json' } = {}) {
   return async (req: Request, ctx: { params: Promise<any> }): Promise<Response> => {
     try {
       // Só aceita JSON (ou arquivo puro, onde a rota pede): formulário de outro site não consegue enviar esse tipo sem permissão (CSRF).
@@ -68,6 +68,8 @@ export function rota<P = Record<string, string>>(papeis: Papel[] | 'publica', fn
         if (!sessao) throw new ErroHttp(401, 'Entre na sua conta')
         if (sessao.trocarSenha && !comSenhaInicial) throw new ErroHttp(403, 'Troque a senha inicial primeiro')
         if (papeis.length && !papeis.includes(sessao.papel)) throw proibido()
+        // O gestor só olha. Rota nova já nasce fechada para ele; a exceção precisa ser escrita.
+        if (sessao.papel === 'gestor' && req.method !== 'GET' && !gestorPode) throw new ErroHttp(403, 'O gestor acompanha, mas não altera')
       }
       const corpo = async <T>(esquema: ZodType<T>) => esquema.parse(await req.json().catch(() => null))
       const r = await fn({ sessao: sessao as Sessao, params: await ctx.params, corpo, req })

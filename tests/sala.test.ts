@@ -4,7 +4,7 @@ import { consultar, usarBancoDeTeste, type Banco } from '../lib/db.ts'
 import { migrar } from '../lib/migrar.ts'
 import { boletim, desempenho, fichaDoAluno, buscarAtividade, importarTurmas, listarTurmas, corrigir, criarAtividade, criarTurma, entregar, listarAulas, listarEntregas, matricular, registrarAula } from '../lib/sala.ts'
 
-let b: Banco, gestor: Sessao, prof: Sessao, outroProf: Sessao, ana: Sessao, bia: Sessao, turma: string, estranho: Sessao
+let b: Banco, gestor: Sessao, adm: Sessao, prof: Sessao, outroProf: Sessao, ana: Sessao, bia: Sessao, turma: string, estranho: Sessao, profFora: Sessao
 const como = async (id: string) => (await buscarSessao(await abrirSessao(id)))!
 const dia = async (n: number) => (await consultar<{ d: string }>('select hoje() + $1::int d', [n]))[0].d
 const nova = async (prazo = 1) => (await criarAtividade(prof, turma, { titulo: 'A', descricao: 'B', prazo: await dia(prazo), valor: 10 })).id
@@ -14,10 +14,13 @@ beforeAll(async () => {
   const senha = 'senha-forte'
   gestor = await como((await criarEscola({ escola: 'Um', nome: 'G', email: 'g@t.br', senha })).usuarioId)
   estranho = await como((await criarEscola({ escola: 'Dois', nome: 'H', email: 'h@t.br', senha })).usuarioId)
-  const criar = async (nome: string, papel: 'professor' | 'aluno' | 'secretaria') => como((await criarUsuario(gestor, { nome, email: `${nome}@t.br`, senha, papel })).id)
+  adm = await como((await criarUsuario(gestor, { nome: 'adm', email: 'adm@t.br', senha, papel: 'secretaria' })).id)
+  estranho = await como((await criarUsuario(estranho, { nome: 'adm2', email: 'adm2@t.br', senha, papel: 'secretaria' })).id)
+  profFora = await como((await criarUsuario(estranho, { nome: 'fora', email: 'fora@t.br', senha, papel: 'professor' })).id)
+  const criar = async (nome: string, papel: 'professor' | 'aluno') => como((await criarUsuario(adm, { nome, email: `${nome}@t.br`, senha, papel })).id)
   prof = await criar('prof', 'professor'); outroProf = await criar('outro', 'professor'); ana = await criar('ana', 'aluno'); bia = await criar('bia', 'aluno')
-  turma = (await criarTurma(gestor, { turma: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
-  await matricular(gestor, turma, ana.usuarioId); await matricular(gestor, turma, bia.usuarioId)
+  turma = (await criarTurma(adm, { turma: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
+  await matricular(adm, turma, ana.usuarioId); await matricular(adm, turma, bia.usuarioId)
 })
 afterAll(() => b.fechar())
 
@@ -67,25 +70,25 @@ test('média conta nota dada e atividade vencida sem entrega', async () => {
   expect((await boletim(prof, turma)).map((l) => l.media)).toEqual([4, 0])
 })
 
-const lista = (g: Sessao) => ({ ano: 2026, professor: g.usuarioId, turmas: [
+const lista = () => ({ ano: 2026, professor: profFora.usuarioId, turmas: [
   { nome: '101', disciplinas: ['Robótica', 'Algoritmos'], alunos: ['JOÃO  DA SILVA', 'Maria Luz'] }, { nome: '102', disciplinas: ['Robótica'], alunos: ['Zé Reis'] }] })
 
 test('importa a planilha e repetir não duplica', async () => {
-  expect(await importarTurmas(estranho, lista(estranho))).toEqual({ turmas: 3, alunos: 3 })
-  const l = lista(estranho); l.turmas[0].alunos = ['João da Silva', 'Maria Luz', 'Novo Aluno']
+  expect(await importarTurmas(estranho, lista())).toEqual({ turmas: 3, alunos: 3 })
+  const l = lista(); l.turmas[0].alunos = ['João da Silva', 'Maria Luz', 'Novo Aluno']
   expect(await importarTurmas(estranho, l)).toEqual({ turmas: 0, alunos: 1 })
   expect((await listarTurmas(estranho)).map((t) => t.alunos)).toEqual([3, 3, 1])
 })
 
 test('nome repetido cancela a importação inteira', async () => {
-  const l = lista(estranho); l.turmas.push({ nome: '999', disciplinas: ['X'], alunos: ['ZÉ REIS'] })
+  const l = lista(); l.turmas.push({ nome: '999', disciplinas: ['X'], alunos: ['ZÉ REIS'] })
   await expect(importarTurmas(estranho, l)).rejects.toMatchObject({ status: 422 })
   expect((await listarTurmas(estranho)).some((t) => t.nome === '999')).toBe(false)
 })
 
 test('contas em lote: login único, senha temporária e troca obrigatória', async () => {
   const [a, b2] = await consultar(`insert into usuarios (escola_id, nome, papel) values ($1, 'Ana de Souza', 'aluno'), ($1, 'ANA SOUZA', 'aluno') returning id`, [estranho.escolaId])
-  expect(await gerarAcessos(gestor, [a.id])).toEqual([]) // de outra escola
+  expect(await gerarAcessos(adm, [a.id])).toEqual([]) // de outra escola
   const contas = await gerarAcessos(estranho, [a.id, b2.id])
   expect(contas.map((c) => c.login).sort()).toEqual(['ana.souza', 'ana.souza2'])
   expect(await gerarAcessos(estranho, [a.id])).toEqual([]) // já tem
@@ -95,12 +98,11 @@ test('contas em lote: login único, senha temporária e troca obrigatória', asy
   await expect(trocarSenha(s, { atual: 'errada', nova: 'girassol-azul' })).rejects.toMatchObject({ status: 422 })
   expect((await buscarSessao(await trocarSenha(s, { atual: senha, nova: 'girassol-azul' })))?.trocarSenha).toBe(false)
   await expect(entrar({ login, senha })).rejects.toMatchObject({ status: 401 })
-  await expect(redefinirSenha(gestor, s.usuarioId)).rejects.toMatchObject({ status: 404 })
+  await expect(redefinirSenha(adm, s.usuarioId)).rejects.toMatchObject({ status: 404 })
   expect(sugerirLogin('JOÃO D’ÁVILA dos Santos')).toBe('joao.santos')
 })
 
 test('cada perfil vê só o que pode', async () => {
-  const adm = await como((await criarUsuario(gestor, { nome: 'adm', email: 'adm@t.br', senha: 'senha-forte', papel: 'secretaria' })).id)
   expect(new Set((await desempenho(ana, {})).map((d) => d.id))).toEqual(new Set([ana.usuarioId]))
   await expect(fichaDoAluno(ana, bia.usuarioId)).rejects.toMatchObject({ status: 404 })
   await expect(fichaDoAluno(outroProf, ana.usuarioId)).rejects.toMatchObject({ status: 404 })
@@ -110,16 +112,16 @@ test('cada perfil vê só o que pode', async () => {
   await expect(registrarAula(adm, turma, { data: await dia(-1), conteudo: 'x', presentes: [] })).rejects.toMatchObject({ status: 403 })
 })
 
-test('gestor vê todas as turmas, mas só faz chamada nas que dá', async () => {
+test('gestor e administrativo veem as turmas, mas a chamada é de quem dá a aula', async () => {
   const aula = { data: await dia(-1), conteudo: 'x', presentes: [] }
-  await expect(registrarAula(gestor, turma, aula)).rejects.toMatchObject({ status: 403 })
+  for (const s of [gestor, adm]) await expect(registrarAula(s, turma, aula)).rejects.toMatchObject({ status: 403 })
   const [propria] = await listarTurmas(estranho)
-  await expect(registrarAula(estranho, propria.id, aula)).resolves.toBeTruthy()
+  await expect(registrarAula(profFora, propria.id, aula)).resolves.toBeTruthy()
 })
 
 test('o plano grátis para em 20 turmas, mesmo com pedidos simultâneos', async () => {
   const vagas = 20 - (await consultar<{ n: number }>('select count(*) n from turmas where escola_id = $1', [gestor.escolaId]))[0].n
   const r = await Promise.allSettled(Array.from({ length: 24 }, (_, i) =>
-    criarTurma(gestor, { turma: `T${i}`, disciplina: 'X', ano: 2026, professor: prof.usuarioId })))
+    criarTurma(adm, { turma: `T${i}`, disciplina: 'X', ano: 2026, professor: prof.usuarioId })))
   expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(vagas)
 })

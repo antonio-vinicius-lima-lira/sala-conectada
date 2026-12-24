@@ -10,18 +10,18 @@ const como = async (id: string) => (await buscarSessao(await abrirSessao(id)))!
 export async function criarExemplo() {
   const g = await criarEscola({ escola: 'Escola Técnica Modelo', nome: 'Gustavo Prado', email: 'gestor@exemplo.br', senha })
   const gestor = await como(g.usuarioId)
-  const novo = (nome: string, email: string, papel: Papel) => criarUsuario(gestor, { nome, email, papel, senha }, false)
+  const adm = await como((await criarUsuario(gestor, { nome: 'Marina Lopes', email: 'administrativo@exemplo.br', papel: 'secretaria', senha }, false)).id)
+  const novo = (nome: string, email: string, papel: Papel) => criarUsuario(adm, { nome, email, papel, senha }, false)
   const prof = await novo('Helena Matos', 'professora@exemplo.br', 'professor')
-  await novo('Marina Lopes', 'administrativo@exemplo.br', 'secretaria')
   const alunos: string[] = []
   for (const [i, nome] of ['Caio Ferreira', 'Beatriz Nunes', 'Davi Moura', 'Lara Pinheiro', 'Rafael Costa', 'Yasmin Alves'].entries())
     alunos.push((await novo(nome, `aluno${i + 1}@exemplo.br`, 'aluno')).id)
 
   const ano = Number((await dia(0)).slice(0, 4))
-  const rob = await criarTurma(gestor, { turma: '1º ano A', curso: 'Informática', disciplina: 'Robótica', ano, professor: prof.id })
-  const alg = await criarTurma(gestor, { turma: '2º ano B', curso: 'Informática', disciplina: 'Algoritmos', ano, professor: prof.id })
-  for (const a of alunos) await matricular(gestor, rob.id, a)
-  for (const a of alunos.slice(0, 4)) await matricular(gestor, alg.id, a)
+  const rob = await criarTurma(adm, { turma: '1º ano A', curso: 'Informática', disciplina: 'Robótica', ano, professor: prof.id })
+  const alg = await criarTurma(adm, { turma: '2º ano B', curso: 'Informática', disciplina: 'Algoritmos', ano, professor: prof.id })
+  for (const a of alunos) await matricular(adm, rob.id, a)
+  for (const a of alunos.slice(0, 4)) await matricular(adm, alg.id, a)
 
   const p = await como(prof.id)
   const aulas = ['Partes do Arduino Uno e cuidados na montagem', 'Piscar um LED: pinMode, digitalWrite e delay', 'Leitura de botão e resistor de pull-up', 'Sensor de umidade do solo e leitura analógica']

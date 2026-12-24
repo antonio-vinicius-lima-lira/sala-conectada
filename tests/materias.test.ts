@@ -7,14 +7,14 @@ import { migrar } from '../lib/migrar.ts'
 import { assumirMateria, boletim, criarTurma, importarTurmas, listarSalas, listarTurmas } from '../lib/sala.ts'
 import { criarTurmasExemplo, TURMAS } from '../lib/turmas-exemplo.ts'
 
-let b: Banco, gestor: Sessao, prof: Sessao, outro: Sessao
+let b: Banco, gestor: Sessao, adm: Sessao, prof: Sessao, outro: Sessao
 const como = async (id: string) => (await buscarSessao(await abrirSessao(id)))!
 const porLogin = async (l: string) => como((await consultar<{ id: string }>('select id from usuarios where login = $1', [l]))[0].id)
 
 beforeAll(async () => {
   b = await usarBancoDeTeste(); await migrar(b); await criarExemplo()
-  gestor = await porLogin('gestor@exemplo.br'); prof = await porLogin('professora@exemplo.br')
-  outro = await como((await criarUsuario(gestor, { nome: 'Outro', email: 'outro@t.br', senha: 'senha-forte', papel: 'professor' })).id)
+  gestor = await porLogin('gestor@exemplo.br'); adm = await porLogin('administrativo@exemplo.br'); prof = await porLogin('professora@exemplo.br')
+  outro = await como((await criarUsuario(adm, { nome: 'Outro', email: 'outro@t.br', senha: 'senha-forte', papel: 'professor' })).id)
 })
 afterAll(() => b.fechar())
 
@@ -37,9 +37,10 @@ test('o professor adiciona uma matéria e recebe os alunos da turma', async () =
 
 test('não alcança turma de outra escola', async () => {
   const fora = await como((await criarEscola({ escola: 'Fora', nome: 'F', email: 'f@t.br', senha: 'senha-forte' })).usuarioId)
+  const admFora = await como((await criarUsuario(fora, { nome: 'A', email: 'af@t.br', senha: 'senha-forte', papel: 'secretaria' })).id)
   const [sala] = await listarSalas(outro)
   expect(await listarSalas(fora)).toEqual([])
-  await expect(assumirMateria(fora, { turma: sala.nome, disciplina: 'Arte' })).rejects.toMatchObject({ status: 404 })
+  await expect(assumirMateria(admFora, { turma: sala.nome, disciplina: 'Arte' })).rejects.toMatchObject({ status: 404 })
 })
 
 test('a lista não repete matéria e contém as das turmas de exemplo', () => {
@@ -66,16 +67,25 @@ test('as turmas de exemplo têm curso, e a matéria nova segue o da turma', asyn
   const salas = await listarSalas(gestor)
   expect(salas.find((s) => s.nome === '103 Agropecuária')?.curso).toBe('Agropecuária')
   expect(salas.every((s) => s.curso)).toBe(true)
-  const { id } = await criarTurma(gestor, { turma: '103 Agropecuária', curso: 'Informática', disciplina: 'Topografia', ano: salas[0].ano, professor: prof.usuarioId })
+  const { id } = await criarTurma(adm, { turma: '103 Agropecuária', curso: 'Informática', disciplina: 'Topografia', ano: salas[0].ano, professor: prof.usuarioId })
   expect(await boletim(prof, id)).toHaveLength(39)
   expect((await listarSalas(gestor)).find((s) => s.nome === '103 Agropecuária')).toMatchObject({ curso: 'Agropecuária', disciplinas: ['Robótica Educacional', 'Topografia'] })
 })
 
 test('importar de novo completa o curso que faltava', async () => {
   const [{ ano }] = await listarSalas(gestor)
-  const planilha = (curso?: string) => importarTurmas(gestor, { ano, professor: prof.usuarioId, turmas: [{ nome: '900', curso, disciplinas: ['Arte'], alunos: ['Pessoa Inventada'] }] })
+  const planilha = (curso?: string) => importarTurmas(adm, { ano, professor: prof.usuarioId, turmas: [{ nome: '900', curso, disciplinas: ['Arte'], alunos: ['Pessoa Inventada'] }] })
   await planilha()
   expect((await listarSalas(gestor)).find((s) => s.nome === '900')?.curso).toBe('')
   await planilha('TÉCNICO EM INFORMÁTICA')
   expect((await listarSalas(gestor)).find((s) => s.nome === '900')?.curso).toBe('Informática')
+})
+
+test('matéria de quem não é mais professor passa para o próximo, com os alunos', async () => {
+  const turma = '102 Administração'
+  const { id } = await assumirMateria(outro, { turma, disciplina: 'Marketing' })
+  await consultar('update usuarios set ativo = false where id = $1', [outro.usuarioId])
+  expect((await listarSalas(prof)).find((s) => s.nome === turma)?.disciplinas).not.toContain('Marketing')
+  expect((await assumirMateria(prof, { turma, disciplina: 'Marketing' })).id).toBe(id)
+  expect(await boletim(prof, id)).toHaveLength(39)
 })

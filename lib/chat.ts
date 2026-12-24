@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { extensao, LIMITE, LIMITE_MB, reconhecer, type Tipo } from './arquivos.ts'
+import { ENSINAM } from './config.ts'
 import type { Sessao } from './contas.ts'
 import { banco, consultar } from './db.ts'
 import { ErroHttp, naoEncontrado, proibido } from './erros.ts'
@@ -14,9 +15,9 @@ const PARTICIPA = `t.escola_id = $1 and (t.professor_id = $2::uuid or exists (se
 
 export async function abrirChat(s: Sessao, turma: string) {
   const [t] = await consultar<{ id: string; nome: string; disciplina: string; ano: number; professor: string; escreve: boolean; alunos: number }>(
-    `select t.id, t.nome, t.disciplina, t.ano, u.nome professor, t.professor_id = $2::uuid escreve,
+    `select t.id, t.nome, t.disciplina, t.ano, u.nome professor, t.professor_id = $2::uuid and u.papel = any($4::text[]) escreve,
             (select count(*) from matriculas m where m.turma_id = t.id) alunos
-       from turmas t join usuarios u on u.id = t.professor_id where ${PARTICIPA} and t.id = $3`, [s.escolaId, s.usuarioId, turma])
+       from turmas t join usuarios u on u.id = t.professor_id where ${PARTICIPA} and t.id = $3`, [s.escolaId, s.usuarioId, turma, ENSINAM])
   if (!t) throw naoEncontrado('Turma')
   return t
 }

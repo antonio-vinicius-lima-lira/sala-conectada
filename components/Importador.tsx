@@ -7,7 +7,7 @@ import { agrupar, type TurmaLida } from '../lib/planilha.ts'
 export function Importador({ professores, eu, ano: anoAtual }: { professores: { id: string; nome: string }[]; eu: string; ano: number }) {
   const router = useRouter()
   const [turmas, setTurmas] = useState<TurmaLida[]>([])
-  const [professor, setProfessor] = useState(eu)
+  const [professor, setProfessor] = useState((professores.find((p) => p.id === eu) ?? professores[0]).id)
   const [ano, setAno] = useState(anoAtual)
   const [erro, setErro] = useState('')
   const [feito, setFeito] = useState<{ turmas: number; alunos: number } | null>(null)
