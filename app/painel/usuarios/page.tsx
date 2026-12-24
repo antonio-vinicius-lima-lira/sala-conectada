@@ -30,7 +30,7 @@ export default async function Usuarios() {
             <Campo rotulo="Nome" name="nome" />
             <Campo rotulo="E-mail" name="email" type="email" />
             <Campo rotulo="Perfil"><select name="papel">{EQUIPE.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}</select></Campo>
-            <Campo rotulo="Senha inicial, trocada no primeiro acesso" name="senha" type="password" minLength={8} autoComplete="new-password" />
+            <Campo rotulo="Senha inicial, trocada no primeiro acesso" name="senha" type="password" minLength={10} autoComplete="new-password" />
           </Formulario>
         </aside>
       </div>

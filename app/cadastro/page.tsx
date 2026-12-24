@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Campo } from '../../components/Campo.tsx'
+import { CampoSenha } from '../../components/CampoSenha.tsx'
 import { Formulario } from '../../components/Formulario.tsx'
 import { app } from '../../lib/config.ts'
 
@@ -16,7 +17,7 @@ export default function Cadastro() {
         <Campo rotulo="Nome da escola" name="escola" />
         <Campo rotulo="Seu nome" name="nome" autoComplete="name" />
         <Campo rotulo="E-mail" name="email" type="email" autoComplete="username" />
-        <Campo rotulo="Senha (8 caracteres ou mais)" name="senha" type="password" minLength={8} autoComplete="new-password" />
+        <CampoSenha rotulo="Senha" dica="10 caracteres ou mais. Três ou quatro palavras juntas funcionam bem." name="senha" minLength={10} autoComplete="new-password" />
       </Formulario>
       <p>Já tem conta? <Link href="/entrar">Entrar</Link></p>
     </main>

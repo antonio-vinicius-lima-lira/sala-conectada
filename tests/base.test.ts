@@ -44,7 +44,7 @@ test('bloquear o acesso derruba a sessão aberta', async () => {
   expect(await buscarSessao(token)).toBeNull()
 })
 
-test('recusa e-mail inválido e senha curta no cadastro', () => {
+test('recusa e-mail inválido e senha curta no cadastro', async () => {
   expect(novaEscola.safeParse({ escola: 'E', nome: 'N', email: 'x', senha: 'senha-forte' }).success).toBe(false)
-  expect(novaEscola.safeParse({ escola: 'E', nome: 'N', email: 'x@y.br', senha: '123' }).success).toBe(false)
+  await expect(criarEscola({ escola: 'E', nome: 'N', email: 'x@y.br', senha: 'curta' })).rejects.toMatchObject({ status: 422 })
 })

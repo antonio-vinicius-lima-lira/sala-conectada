@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { app, type Papel } from './config.ts'
 import { banco, consultar, type Conexao } from './db.ts'
 import { ErroHttp, naoEncontrado } from './erros.ts'
-import { conferirSenha, gerarHash, hashToken, novoToken, senhaInicial } from './senha.ts'
+import { LOCAL, tentar, type Origem } from './limite.ts'
+import { conferirSenha, gerarHash, hashAntigo, hashToken, novoToken, senhaFraca, senhaInicial } from './senha.ts'
 
 export interface Sessao {
   usuarioId: string
@@ -13,18 +14,26 @@ export interface Sessao {
   plano: string
   limite: number | null
   trocarSenha: boolean
+  lembrar: boolean
+  demo: boolean
 }
 
-const senha = z.string().min(8, 'A senha precisa ter pelo menos 8 caracteres').max(200)
+const senha = z.string().max(200)
 const email = z.string().trim().toLowerCase().pipe(z.email('E-mail inválido'))
 export const texto = (max = 120) => z.string().trim().min(1, 'Preencha este campo').max(max)
 
 export const novaEscola = z.object({ escola: texto(), nome: texto(), email, senha })
 export const novoUsuario = z.object({ nome: texto(), email, senha, papel: z.enum(app.papeis) })
 export const trocaDeSenha = z.object({ atual: z.string().min(1).max(200), nova: senha })
-export const credenciais = z.object({ login: z.string().trim().toLowerCase().min(1).max(200), senha: z.string().min(1).max(200) })
+export const credenciais = z.object({ login: z.string().trim().toLowerCase().min(1).max(200), senha: z.string().min(1).max(200), lembrar: z.literal('on').optional() })
+
+function exigirSenhaForte(senha: string, pessoais: string[]) {
+  const motivo = senhaFraca(senha, pessoais)
+  if (motivo) throw new ErroHttp(422, motivo)
+}
 
 export async function criarEscola(d: z.infer<typeof novaEscola>) {
+  exigirSenhaForte(d.senha, [d.nome, d.email, d.escola])
   const hash = await gerarHash(d.senha)
   return (await banco()).tx(async (c) => {
     const [e] = await c.query<{ id: string }>('insert into escolas (nome) values ($1) returning id', [d.escola])
@@ -35,38 +44,65 @@ export async function criarEscola(d: z.infer<typeof novaEscola>) {
   })
 }
 
-const HASH_FALSO = `${'00'.repeat(16)}:${'00'.repeat(64)}`
+/** Freia quem cria contas em série. */
+export const conferirCadastro = (o: Origem) =>
+  tentar('+cadastro', o, [{ filtro: 'ambos', max: 5, minutos: 60 }], 'Muitas contas criadas deste lugar. Tente de novo em uma hora.')
 
-export async function entrar(d: z.infer<typeof credenciais>) {
-  const [{ n }] = await consultar<{ n: number }>(
-    `select count(*) n from tentativas_login where login = $1 and em > now() - interval '15 minutes'`, [d.login])
-  if (n >= 5) throw new ErroHttp(429, 'Muitas tentativas. Espere 15 minutos e tente de novo.')
+const HASH_FALSO = `2:${'00'.repeat(16)}:${'00'.repeat(64)}`
+const ESPERE = 'Muitas tentativas. Espere 15 minutos e tente de novo.'
+const contaDemo = (login: string) => process.env.DEMO === '1' && app.exemplo.some((c) => c.email === login)
+
+export async function entrar(d: z.infer<typeof credenciais>, o: Origem = LOCAL) {
+  const limpar = await tentar(d.login, o, [
+    { filtro: 'ambos', max: 5, minutos: 15 }, // a mesma conta, do mesmo lugar
+    { filtro: 'rede', max: 100, minutos: 15 }, // muitas contas do mesmo lugar; folga porque a escola inteira sai por uma rede só
+    // A mesma conta, de vários lugares. As contas de teste ficam de fora: a senha delas é pública e isso só serviria para travá-las.
+    ...(contaDemo(d.login) ? [] : [{ filtro: 'chave' as const, max: 30, minutos: 15 }]),
+  ], ESPERE)
   const [u] = await consultar('select id, senha_hash, ativo from usuarios where lower(login) = $1', [d.login])
   // Calcula o hash mesmo sem usuário, para o tempo de resposta não revelar quais logins existem.
   const certa = await conferirSenha(d.senha, u?.senha_hash ?? HASH_FALSO)
-  if (!u || !certa || !u.ativo) {
-    await consultar('insert into tentativas_login (login) values ($1)', [d.login])
-    throw new ErroHttp(401, 'Login ou senha incorretos')
-  }
-  await consultar('delete from tentativas_login where login = $1', [d.login])
-  return abrirSessao(u.id)
+  if (!u || !certa || !u.ativo) throw new ErroHttp(401, 'Login ou senha incorretos')
+  await limpar()
+  if (hashAntigo(u.senha_hash)) await consultar('update usuarios set senha_hash = $2 where id = $1 and senha_hash = $3', [u.id, await gerarHash(d.senha), u.senha_hash])
+  return abrirSessao(u.id, { lembrar: d.lembrar === 'on', aparelho: o.aparelho })
 }
 
-export async function abrirSessao(usuarioId: string) {
+export async function abrirSessao(usuarioId: string, { lembrar = false, aparelho = '' } = {}) {
   const token = novoToken()
   await consultar('delete from sessoes where expira_em < now()')
-  await consultar(`insert into sessoes (token_hash, usuario_id, expira_em) values ($1, $2, now() + interval '7 days')`,
-    [hashToken(token), usuarioId])
+  await consultar(
+    `insert into sessoes (token_hash, usuario_id, lembrar, aparelho, expira_em) values ($1, $2, $3::boolean, $4, now() + case when $3::boolean then interval '7 days' else interval '12 hours' end)`,
+    [hashToken(token), usuarioId, lembrar, aparelho])
   return token
 }
 
+// Sem "manter conectado", duas horas parada encerram a sessão: computador de laboratório é de todos.
+const VALIDA = `s.expira_em > now() and (s.lembrar or s.usada_em > now() - interval '2 hours')`
+
 export async function buscarSessao(token: string): Promise<Sessao | null> {
-  const [s] = await consultar<Sessao>(
-    `select u.id "usuarioId", u.nome, u.papel, e.id "escolaId", e.nome escola, p.nome plano, p.limite, u.trocar_senha "trocarSenha"
+  const hash = hashToken(token)
+  const [s] = await consultar<Sessao & { login: string; parada: boolean }>(
+    `select u.id "usuarioId", u.nome, u.papel, e.id "escolaId", e.nome escola, p.nome plano, p.limite, u.trocar_senha "trocarSenha",
+            s.lembrar, u.login, s.usada_em < now() - interval '5 minutes' parada
        from sessoes s join usuarios u on u.id = s.usuario_id join escolas e on e.id = u.escola_id
        join planos p on p.codigo = e.plano
-      where s.token_hash = $1 and s.expira_em > now() and u.ativo`, [hashToken(token)])
-  return s ?? null
+      where s.token_hash = $1 and ${VALIDA} and u.ativo`, [hash])
+  if (!s) return null
+  if (s.parada) await consultar('update sessoes set usada_em = now() where token_hash = $1', [hash])
+  const { login, parada: _, ...sessao } = s
+  return { ...sessao, demo: contaDemo(login) }
+}
+
+export interface Aparelho { id: string; aparelho: string; criada_em: Date; usada_em: Date; atual: boolean }
+
+export const listarAparelhos = (s: Sessao, token: string) => consultar<Aparelho>(
+  `select s.id, s.aparelho, s.criada_em, s.usada_em, s.token_hash = $2 atual from sessoes s
+    where s.usuario_id = $1 and ${VALIDA} order by atual desc, s.usada_em desc limit 20`, [s.usuarioId, hashToken(token)])
+
+export async function sairDosOutros(s: Sessao, token: string) {
+  if (s.demo) throw new ErroHttp(403, 'Esta é uma conta de demonstração, usada por várias pessoas')
+  await consultar('delete from sessoes where usuario_id = $1 and token_hash <> $2', [s.usuarioId, hashToken(token)])
 }
 
 export const fecharSessao = (token: string) => consultar('delete from sessoes where token_hash = $1', [hashToken(token)])
@@ -75,6 +111,7 @@ export const listarUsuarios = (s: Sessao) =>
   consultar(`select id, nome, login, papel, ativo from usuarios where escola_id = $1 and papel <> 'aluno' order by nome`, [s.escolaId])
 
 export async function criarUsuario(s: Sessao, d: z.infer<typeof novoUsuario>, trocar = true) {
+  exigirSenhaForte(d.senha, [d.nome, d.email])
   const [u] = await consultar<{ id: string }>(
     'insert into usuarios (escola_id, nome, login, senha_hash, papel, trocar_senha) values ($1, $2, $3, $4, $5, $6) returning id',
     [s.escolaId, d.nome, d.email, await gerarHash(d.senha), d.papel, trocar])
@@ -152,12 +189,15 @@ export async function redefinirSenha(s: Sessao, id: string): Promise<Acesso> {
 }
 
 /** Troca a senha e derruba as outras sessões. Devolve o token da sessão nova. */
-export async function trocarSenha(s: Sessao, d: z.infer<typeof trocaDeSenha>) {
+export async function trocarSenha(s: Sessao, d: z.infer<typeof trocaDeSenha>, o: Origem = LOCAL) {
   await protegerDemo(s.usuarioId)
-  const [u] = await consultar('select senha_hash from usuarios where id = $1', [s.usuarioId])
+  const limpar = await tentar(`+senha ${s.usuarioId}`, o, [{ filtro: 'chave', max: 5, minutos: 15 }], ESPERE)
+  const [u] = await consultar('select senha_hash, login from usuarios where id = $1', [s.usuarioId])
   if (!(await conferirSenha(d.atual, u.senha_hash))) throw new ErroHttp(422, 'A senha atual está incorreta')
+  await limpar()
   if (d.atual === d.nova) throw new ErroHttp(422, 'Escolha uma senha diferente da atual')
+  exigirSenhaForte(d.nova, [s.nome, u.login, s.escola])
   await consultar('update usuarios set senha_hash = $2, trocar_senha = false where id = $1', [s.usuarioId, await gerarHash(d.nova)])
   await consultar('delete from sessoes where usuario_id = $1', [s.usuarioId])
-  return abrirSessao(s.usuarioId)
+  return abrirSessao(s.usuarioId, { lembrar: s.lembrar, aparelho: o.aparelho })
 }

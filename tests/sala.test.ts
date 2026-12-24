@@ -92,8 +92,8 @@ test('contas em lote: login único, senha temporária e troca obrigatória', asy
   const { login, senha } = contas[0]
   const s = (await buscarSessao(await entrar({ login, senha })))!
   expect(s.trocarSenha).toBe(true)
-  await expect(trocarSenha(s, { atual: 'errada', nova: 'minha-senha' })).rejects.toMatchObject({ status: 422 })
-  expect((await buscarSessao(await trocarSenha(s, { atual: senha, nova: 'minha-senha' })))?.trocarSenha).toBe(false)
+  await expect(trocarSenha(s, { atual: 'errada', nova: 'girassol-azul' })).rejects.toMatchObject({ status: 422 })
+  expect((await buscarSessao(await trocarSenha(s, { atual: senha, nova: 'girassol-azul' })))?.trocarSenha).toBe(false)
   await expect(entrar({ login, senha })).rejects.toMatchObject({ status: 401 })
   await expect(redefinirSenha(gestor, s.usuarioId)).rejects.toMatchObject({ status: 404 })
   expect(sugerirLogin('JOÃO D’ÁVILA dos Santos')).toBe('joao.santos')

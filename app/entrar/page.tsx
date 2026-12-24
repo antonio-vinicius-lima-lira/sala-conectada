@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Campo } from '../../components/Campo.tsx'
+import { CampoSenha } from '../../components/CampoSenha.tsx'
 import { Formulario } from '../../components/Formulario.tsx'
 import { app, SENHA_EXEMPLO } from '../../lib/config.ts'
 
@@ -14,7 +15,8 @@ export default function Entrar() {
       <h1>Entrar</h1>
       <Formulario url="/api/entrar" botao="Entrar" irPara="/painel" sucesso="Abrindo…">
         <Campo rotulo="Login ou e-mail" name="login" autoComplete="username" autoCapitalize="none" spellCheck={false} />
-        <Campo rotulo="Senha" name="senha" type="password" autoComplete="current-password" />
+        <CampoSenha rotulo="Senha" name="senha" autoComplete="current-password" />
+        <label className="marcar"><input type="checkbox" name="lembrar" />Manter conectado por 7 dias. Só marque se o aparelho for seu.</label>
       </Formulario>
       {exemplo && (
         <section className="exemplo">
