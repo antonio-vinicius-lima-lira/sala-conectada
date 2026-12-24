@@ -18,8 +18,8 @@ export async function criarExemplo() {
     alunos.push((await novo(nome, `aluno${i + 1}@exemplo.br`, 'aluno')).id)
 
   const ano = Number((await dia(0)).slice(0, 4))
-  const rob = await criarTurma(gestor, { nome: '1º ano A', disciplina: 'Robótica', ano, professor: prof.id })
-  const alg = await criarTurma(gestor, { nome: '2º ano B', disciplina: 'Algoritmos', ano, professor: prof.id })
+  const rob = await criarTurma(gestor, { turma: '1º ano A', curso: 'Informática', disciplina: 'Robótica', ano, professor: prof.id })
+  const alg = await criarTurma(gestor, { turma: '2º ano B', curso: 'Informática', disciplina: 'Algoritmos', ano, professor: prof.id })
   for (const a of alunos) await matricular(gestor, rob.id, a)
   for (const a of alunos.slice(0, 4)) await matricular(gestor, alg.id, a)
 

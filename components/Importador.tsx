@@ -29,7 +29,7 @@ export function Importador({ professores, eu, ano: anoAtual }: { professores: { 
     setEnviando(true); setErro('')
     const r = await fetch('/api/turmas/importar', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ano, professor, turmas: prontas.map((t) => ({ nome: t.nome, alunos: t.alunos, disciplinas: t.disciplinas.split(';').map((d) => d.trim()).filter(Boolean) })) }),
+      body: JSON.stringify({ ano, professor, turmas: prontas.map((t) => ({ nome: t.nome, curso: t.curso, alunos: t.alunos, disciplinas: t.disciplinas.split(';').map((d) => d.trim()).filter(Boolean) })) }),
     }).catch(() => null)
     const corpo = await r?.json().catch(() => null)
     setEnviando(false)

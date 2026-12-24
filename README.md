@@ -38,7 +38,7 @@ Para recomeçar do zero, pare o sistema e apague a pasta `.dados`.
 npm test
 ```
 
-São 41 testes, que rodam em um PostgreSQL de verdade: embutido no computador e versão 16 no GitHub Actions.
+São 47 testes, que rodam em um PostgreSQL de verdade: embutido no computador e versão 16 no GitHub Actions.
 
 ## Como foi organizado
 

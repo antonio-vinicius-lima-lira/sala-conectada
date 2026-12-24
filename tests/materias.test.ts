@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 import { abrirSessao, buscarSessao, criarEscola, criarUsuario, type Sessao } from '../lib/contas.ts'
 import { consultar, usarBancoDeTeste, type Banco } from '../lib/db.ts'
 import { criarExemplo } from '../lib/exemplo.ts'
-import { MATERIAS } from '../lib/materias.ts'
+import { MATERIAS, materiasDoCurso, nomeDoCurso } from '../lib/materias.ts'
 import { migrar } from '../lib/migrar.ts'
-import { assumirMateria, boletim, listarSalas, listarTurmas } from '../lib/sala.ts'
+import { assumirMateria, boletim, criarTurma, importarTurmas, listarSalas, listarTurmas } from '../lib/sala.ts'
 import { criarTurmasExemplo, TURMAS } from '../lib/turmas-exemplo.ts'
 
 let b: Banco, gestor: Sessao, prof: Sessao, outro: Sessao
@@ -46,4 +46,36 @@ test('a lista não repete matéria e contém as das turmas de exemplo', () => {
   const todas = MATERIAS.flatMap((g) => g.itens)
   expect(new Set(todas).size).toBe(todas.length)
   for (const d of TURMAS.flatMap((t) => t.disciplinas)) expect(todas).toContain(d)
+})
+
+test('cada curso mostra só as próprias matérias e as que toda turma tem', () => {
+  const de = (c: string) => materiasDoCurso(c).flatMap((g) => g.itens)
+  expect(de('Informática')).toEqual(expect.arrayContaining(['Banco de Dados', 'Matemática', 'Robótica Educacional']))
+  expect(de('Informática')).not.toEqual(expect.arrayContaining(['Zootecnia']))
+  expect(de('Agropecuária')).not.toEqual(expect.arrayContaining(['Banco de Dados']))
+  expect(de('')).not.toEqual(expect.arrayContaining(['Marketing']))
+  for (const t of TURMAS) for (const d of t.disciplinas) expect(de(t.nome.split(' ')[1])).toContain(d)
+})
+
+test('entende o nome do curso como vem na planilha', () => {
+  expect(['TÉCNICO EM INFORMÁTICA', 'tecnico em  administracao', 'Agropecuária', 'TÉCNICO EM ENFERMAGEM', ''].map(nomeDoCurso))
+    .toEqual(['Informática', 'Administração', 'Agropecuária', 'Enfermagem', ''])
+})
+
+test('as turmas de exemplo têm curso, e a matéria nova segue o da turma', async () => {
+  const salas = await listarSalas(gestor)
+  expect(salas.find((s) => s.nome === '103 Agropecuária')?.curso).toBe('Agropecuária')
+  expect(salas.every((s) => s.curso)).toBe(true)
+  const { id } = await criarTurma(gestor, { turma: '103 Agropecuária', curso: 'Informática', disciplina: 'Topografia', ano: salas[0].ano, professor: prof.usuarioId })
+  expect(await boletim(prof, id)).toHaveLength(39)
+  expect((await listarSalas(gestor)).find((s) => s.nome === '103 Agropecuária')).toMatchObject({ curso: 'Agropecuária', disciplinas: ['Robótica Educacional', 'Topografia'] })
+})
+
+test('importar de novo completa o curso que faltava', async () => {
+  const [{ ano }] = await listarSalas(gestor)
+  const planilha = (curso?: string) => importarTurmas(gestor, { ano, professor: prof.usuarioId, turmas: [{ nome: '900', curso, disciplinas: ['Arte'], alunos: ['Pessoa Inventada'] }] })
+  await planilha()
+  expect((await listarSalas(gestor)).find((s) => s.nome === '900')?.curso).toBe('')
+  await planilha('TÉCNICO EM INFORMÁTICA')
+  expect((await listarSalas(gestor)).find((s) => s.nome === '900')?.curso).toBe('Informática')
 })

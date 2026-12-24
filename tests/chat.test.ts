@@ -20,7 +20,7 @@ beforeAll(async () => {
   const criar = async (nome: string, papel: 'professor' | 'aluno' | 'secretaria') => como((await criarUsuario(gestor, { nome, email: `${nome}@t.br`, senha, papel })).id)
   prof = await criar('prof', 'professor'); outroProf = await criar('outro', 'professor'); sec = await criar('sec', 'secretaria')
   dentro = await criar('dentro', 'aluno'); fora = await criar('fora', 'aluno')
-  turma = (await criarTurma(gestor, { nome: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
+  turma = (await criarTurma(gestor, { turma: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
   await matricular(gestor, turma, dentro.usuarioId)
 })
 afterAll(() => b.fechar())

@@ -23,6 +23,8 @@ export const nomeInventado = (i: number) => `${NOMES[i % NOMES.length]} ${SOBREN
 
 /** Acrescenta as turmas à escola de demonstração. Pode rodar de novo: não repete nada. */
 export async function criarTurmasExemplo() {
+  // As duas primeiras turmas de exemplo nasceram antes de existir o curso.
+  await consultar(`update turmas t set curso = 'Informática' from usuarios g where g.escola_id = t.escola_id and g.login = 'gestor@exemplo.br' and t.curso = '' and t.nome in ('1º ano A', '2º ano B')`)
   const [demo] = await consultar<{ gestor: string; professor: string }>(
     `select g.id gestor, p.id professor from usuarios g join usuarios p on p.escola_id = g.escola_id and p.login = 'professora@exemplo.br'
      where g.login = 'gestor@exemplo.br' and not exists (select 1 from turmas t where t.escola_id = g.escola_id and t.nome = $1)`, [TURMAS[0].nome])
@@ -32,7 +34,7 @@ export async function criarTurmasExemplo() {
   // Sem limite, para quem testa poder adicionar todas as matérias.
   await consultar(`update escolas set plano = 'escola' where id = $1`, [gestor.escolaId])
   let i = 0
-  return importarTurmas(gestor, { professor: demo.professor, ano, turmas: TURMAS.map((t) => ({ nome: t.nome, disciplinas: t.disciplinas, alunos: Array.from({ length: t.alunos }, () => nomeInventado(i++)) })) })
+  return importarTurmas(gestor, { professor: demo.professor, ano, turmas: TURMAS.map((t) => ({ nome: t.nome, curso: t.nome.split(' ')[1], disciplinas: t.disciplinas, alunos: Array.from({ length: t.alunos }, () => nomeInventado(i++)) })) })
 }
 
 /** PDF de uma página, montado à mão para não guardar binário no repositório. */

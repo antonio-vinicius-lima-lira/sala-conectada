@@ -30,9 +30,3 @@ export function GerarAcessos({ turma, alunos }: { turma: string; alunos: string[
   return <div className="acao"><button type="button" disabled={estado.enviando} onClick={gerar}>{estado.enviando ? 'Criando contas…' : `Criar ${alunos.length} ${alunos.length === 1 ? 'conta' : 'contas'}`}</button>
     {estado.erro && <span role="alert" className="erro">{estado.erro}</span>}</div>
 }
-
-export function NovaSenha({ id }: { id: string }) {
-  const [r, setR] = useState<{ ok?: Acesso; erro?: string }>({})
-  if (r.ok) return <span role="status">Senha nova: <code>{r.ok.senha}</code></span>
-  return <span className="acao"><button type="button" className="leve" onClick={async () => setR(await pedir<Acesso>(`/api/usuarios/${id}/senha`, {}))}>Nova senha</button>{r.erro && <span role="alert" className="erro">{r.erro}</span>}</span>
-}

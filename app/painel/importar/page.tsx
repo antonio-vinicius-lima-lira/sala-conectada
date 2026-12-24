@@ -9,7 +9,7 @@ export default async function Importar() {
   const s = await exigir('gestor')
   const [professores, [{ ano }]] = await Promise.all([listarProfessores(s), consultar<{ ano: number }>('select extract(year from hoje())::int ano')])
   return (
-    <><div><h1>Importar turmas</h1><p>Use uma planilha do Excel (.xlsx) com as colunas <strong>Nome</strong> e <strong>Turma</strong>. A coluna <strong>Disciplinas</strong> é opcional; separe com ponto e vírgula.</p></div>
+    <><div><h1>Importar turmas</h1><p>Use uma planilha do Excel (.xlsx) com as colunas <strong>Nome</strong> e <strong>Turma</strong>. As colunas <strong>Curso</strong> e <strong>Disciplinas</strong> são opcionais; separe as disciplinas com ponto e vírgula.</p></div>
       <Importador professores={professores} eu={s.usuarioId} ano={ano} /></>
   )
 }

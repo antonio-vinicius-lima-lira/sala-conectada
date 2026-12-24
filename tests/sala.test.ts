@@ -16,7 +16,7 @@ beforeAll(async () => {
   estranho = await como((await criarEscola({ escola: 'Dois', nome: 'H', email: 'h@t.br', senha })).usuarioId)
   const criar = async (nome: string, papel: 'professor' | 'aluno' | 'secretaria') => como((await criarUsuario(gestor, { nome, email: `${nome}@t.br`, senha, papel })).id)
   prof = await criar('prof', 'professor'); outroProf = await criar('outro', 'professor'); ana = await criar('ana', 'aluno'); bia = await criar('bia', 'aluno')
-  turma = (await criarTurma(gestor, { nome: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
+  turma = (await criarTurma(gestor, { turma: '1A', disciplina: 'Robótica', ano: 2026, professor: prof.usuarioId })).id
   await matricular(gestor, turma, ana.usuarioId); await matricular(gestor, turma, bia.usuarioId)
 })
 afterAll(() => b.fechar())
@@ -120,6 +120,6 @@ test('gestor vê todas as turmas, mas só faz chamada nas que dá', async () => 
 test('o plano grátis para em 20 turmas, mesmo com pedidos simultâneos', async () => {
   const vagas = 20 - (await consultar<{ n: number }>('select count(*) n from turmas where escola_id = $1', [gestor.escolaId]))[0].n
   const r = await Promise.allSettled(Array.from({ length: 24 }, (_, i) =>
-    criarTurma(gestor, { nome: `T${i}`, disciplina: 'X', ano: 2026, professor: prof.usuarioId })))
+    criarTurma(gestor, { turma: `T${i}`, disciplina: 'X', ano: 2026, professor: prof.usuarioId })))
   expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(vagas)
 })

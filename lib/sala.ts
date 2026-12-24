@@ -1,9 +1,11 @@
 import { z } from 'zod'
 import { conferirLimite, texto, type Sessao } from './contas.ts'
-import { banco, consultar } from './db.ts'
+import { banco, consultar, type Conexao } from './db.ts'
 import { ErroHttp, naoEncontrado, proibido } from './erros.ts'
+import { nomeDoCurso } from './materias.ts'
 
-export const novaTurma = z.object({ nome: texto(60), disciplina: texto(80), ano: z.coerce.number().int().min(2000).max(2100), professor: z.uuid() })
+const curso = z.string().trim().max(80).default('')
+export const novaTurma = z.object({ turma: texto(60), curso, disciplina: texto(80), ano: z.coerce.number().int().min(2000).max(2100), professor: z.uuid() })
 export const novaMateria = z.object({ turma: texto(60), disciplina: texto(80) })
 export const novaAtividade = z.object({ titulo: texto(), descricao: texto(4000), prazo: z.iso.date(), valor: z.coerce.number().positive().max(100) })
 export const novaAula = z.object({ data: z.iso.date(), conteudo: texto(1000), presentes: z.array(z.uuid()).default([]) })
@@ -46,40 +48,45 @@ async function conferirDocente(s: Sessao, turma: string) {
   if (t.professorId !== s.usuarioId) throw proibido()
 }
 
-export async function criarTurma(s: Sessao, d: z.infer<typeof novaTurma>) {
-  await conferirPapel(s, d.professor, 'professor')
-  return (await banco()).tx(async (c) => {
-    await conferirLimite(c, s, 'turmas')
-    const [t] = await c.query<{ id: string }>(
-      'insert into turmas (escola_id, nome, disciplina, ano, professor_id) values ($1, $2, $3, $4, $5) returning id',
-      [s.escolaId, d.nome, d.disciplina, d.ano, d.professor])
-    return t
-  })
+interface NovaMateria { nome: string; ano: number; curso: string; disciplina: string; professor: string }
+
+/** Cria a matéria na turma. Se a turma já existe no ano, vale o curso dela e os alunos entram junto. */
+async function abrirMateria(c: Conexao, s: Sessao, d: NovaMateria) {
+  await conferirLimite(c, s, 'turmas')
+  const irmas = await c.query<{ curso: string; disciplina: string; professor: string }>(
+    'select t.curso, t.disciplina, u.nome professor from turmas t join usuarios u on u.id = t.professor_id where t.escola_id = $1 and t.nome = $2 and t.ano = $3', [s.escolaId, d.nome, d.ano])
+  const ja = irmas.find((i) => i.disciplina.toLocaleLowerCase('pt-BR') === d.disciplina.toLocaleLowerCase('pt-BR'))
+  if (ja) throw new ErroHttp(409, `${d.disciplina} já existe nessa turma, com ${ja.professor}`)
+  const [t] = await c.query<{ id: string }>(
+    'insert into turmas (escola_id, nome, disciplina, ano, professor_id, curso) values ($1, $2, $3, $4, $5, $6) returning id',
+    [s.escolaId, d.nome, d.disciplina, d.ano, d.professor, irmas.length ? irmas[0].curso : nomeDoCurso(d.curso)])
+  if (irmas.length) await c.query(
+    `insert into matriculas (escola_id, turma_id, aluno_id)
+     select distinct $1::uuid, $2::uuid, m.aluno_id from matriculas m join turmas t on t.id = m.turma_id
+      where t.escola_id = $1 and t.nome = $3 and t.ano = $4`, [s.escolaId, t.id, d.nome, d.ano])
+  return t
 }
 
-/** Turmas do ano mais recente, para o professor escolher. Traz só o nome, não os alunos. */
-export const listarSalas = (s: Sessao) => consultar<{ nome: string; ano: number }>(
-  `select distinct nome, ano from turmas
-    where escola_id = $1 and ano = (select max(ano) from turmas where escola_id = $1) order by nome`, [s.escolaId])
+export async function criarTurma(s: Sessao, d: z.input<typeof novaTurma>) {
+  const { turma: nome, ...resto } = novaTurma.parse(d)
+  await conferirPapel(s, resto.professor, 'professor')
+  return (await banco()).tx((c) => abrirMateria(c, s, { nome, ...resto }))
+}
 
-/** O professor escolhe a turma e a matéria. Os alunos da turma entram junto. */
+export interface Sala { nome: string; ano: number; curso: string; disciplinas: string[] }
+
+/** Turmas do ano mais recente, para escolher. Traz só nome, curso e matérias, não os alunos. */
+export const listarSalas = (s: Sessao) => consultar<Sala>(
+  `select nome, ano, max(curso) curso, array_agg(disciplina order by disciplina) disciplinas from turmas
+    where escola_id = $1 and ano = (select max(ano) from turmas where escola_id = $1) group by nome, ano order by nome`, [s.escolaId])
+
+/** O professor escolhe a turma e a matéria. */
 export async function assumirMateria(s: Sessao, d: z.infer<typeof novaMateria>) {
   await conferirPapel(s, s.usuarioId, 'professor')
   return (await banco()).tx(async (c) => {
-    await conferirLimite(c, s, 'turmas')
     const [sala] = await c.query<{ nome: string; ano: number }>('select nome, ano from turmas where escola_id = $1 and nome = $2 order by ano desc limit 1', [s.escolaId, d.turma])
     if (!sala) throw naoEncontrado('Turma')
-    const [ja] = await c.query<{ professor: string }>(
-      `select u.nome professor from turmas t join usuarios u on u.id = t.professor_id
-        where t.escola_id = $1 and t.nome = $2 and t.ano = $3 and lower(t.disciplina) = lower($4)`, [s.escolaId, sala.nome, sala.ano, d.disciplina])
-    if (ja) throw new ErroHttp(409, `${d.disciplina} já existe nessa turma, com ${ja.professor}`)
-    const [t] = await c.query<{ id: string }>(
-      'insert into turmas (escola_id, nome, disciplina, ano, professor_id) values ($1, $2, $3, $4, $5) returning id', [s.escolaId, sala.nome, d.disciplina, sala.ano, s.usuarioId])
-    await c.query(
-      `insert into matriculas (escola_id, turma_id, aluno_id)
-       select distinct $1::uuid, $2::uuid, m.aluno_id from matriculas m join turmas t on t.id = m.turma_id
-        where t.escola_id = $1 and t.nome = $3 and t.ano = $4`, [s.escolaId, t.id, sala.nome, sala.ano])
-    return t
+    return abrirMateria(c, s, { ...sala, curso: '', disciplina: d.disciplina, professor: s.usuarioId })
   })
 }
 
@@ -234,13 +241,13 @@ export const aCorrigir = (s: Sessao) => consultar<{ id: string; titulo: string; 
 export const importacao = z.object({
   ano: z.coerce.number().int().min(2000).max(2100),
   professor: z.uuid(),
-  turmas: z.array(z.object({ nome: texto(60), disciplinas: z.array(texto(80)).min(1).max(10), alunos: z.array(texto()).min(1).max(120) })).min(1).max(60),
+  turmas: z.array(z.object({ nome: texto(60), curso, disciplinas: z.array(texto(80)).min(1).max(10), alunos: z.array(texto()).min(1).max(120) })).min(1).max(60),
 })
 
 const chave = (nome: string) => nome.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR')
 
 /** Tudo ou nada. Pode repetir a mesma planilha: só entra o que ainda falta. */
-export async function importarTurmas(s: Sessao, d: z.infer<typeof importacao>) {
+export async function importarTurmas(s: Sessao, d: z.input<typeof importacao>) {
   await conferirPapel(s, d.professor, 'professor')
   const nomes = d.turmas.flatMap((t) => t.alunos.map((a) => a.replace(/\s+/g, ' ')))
   const vistos = new Set<string>()
@@ -256,11 +263,13 @@ export async function importarTurmas(s: Sessao, d: z.infer<typeof importacao>) {
     for (const u of await c.query<{ id: string; nome: string }>(
       `insert into usuarios (escola_id, nome, papel) select $1, n, 'aluno' from unnest($2::text[]) n returning id, nome`, [s.escolaId, novos])) ids.set(chave(u.nome), u.id)
     let turmas = 0
+    for (const t of d.turmas) if (t.curso) // turma antiga sem curso recebe o da planilha
+      await c.query(`update turmas set curso = $4 where escola_id = $1 and nome = $2 and ano = $3 and curso = ''`, [s.escolaId, t.nome, d.ano, nomeDoCurso(t.curso)])
     for (const t of d.turmas) for (const disciplina of new Set(t.disciplinas)) {
       let [turma] = await c.query<{ id: string }>('select id from turmas where escola_id = $1 and nome = $2 and disciplina = $3 and ano = $4', [s.escolaId, t.nome, disciplina, d.ano])
       if (!turma) {
         await conferirLimite(c, s, 'turmas')
-        ;[turma] = await c.query<{ id: string }>('insert into turmas (escola_id, nome, disciplina, ano, professor_id) values ($1, $2, $3, $4, $5) returning id', [s.escolaId, t.nome, disciplina, d.ano, d.professor])
+        ;[turma] = await c.query<{ id: string }>('insert into turmas (escola_id, nome, disciplina, ano, professor_id, curso) values ($1, $2, $3, $4, $5, $6) returning id', [s.escolaId, t.nome, disciplina, d.ano, d.professor, nomeDoCurso(t.curso ?? '')])
         turmas++
       }
       await c.query('insert into matriculas (escola_id, turma_id, aluno_id) select $1, $2, a from unnest($3::uuid[]) a on conflict do nothing',

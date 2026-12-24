@@ -185,6 +185,8 @@ export async function redefinirSenha(s: Sessao, id: string): Promise<Acesso> {
     'update usuarios set senha_hash = $3, trocar_senha = true where escola_id = $1 and id = $2 and login is not null returning nome, login', [s.escolaId, id, await gerarHash(senha)])
   if (!u) throw naoEncontrado('Usuário com login')
   await consultar('delete from sessoes where usuario_id = $1', [id])
+  // Quem esqueceu a senha costuma ter errado várias vezes: a nova precisa funcionar na hora.
+  await consultar('delete from tentativas_login where login = lower($1)', [u.login])
   return { ...u, senha }
 }
 
