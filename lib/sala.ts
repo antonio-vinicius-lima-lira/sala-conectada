@@ -4,6 +4,7 @@ import { banco, consultar } from './db.ts'
 import { ErroHttp, naoEncontrado, proibido } from './erros.ts'
 
 export const novaTurma = z.object({ nome: texto(60), disciplina: texto(80), ano: z.coerce.number().int().min(2000).max(2100), professor: z.uuid() })
+export const novaMateria = z.object({ turma: texto(60), disciplina: texto(80) })
 export const novaAtividade = z.object({ titulo: texto(), descricao: texto(4000), prazo: z.iso.date(), valor: z.coerce.number().positive().max(100) })
 export const novaAula = z.object({ data: z.iso.date(), conteudo: texto(1000), presentes: z.array(z.uuid()).default([]) })
 export const novaEntrega = z.object({ resposta: texto(8000) })
@@ -52,6 +53,32 @@ export async function criarTurma(s: Sessao, d: z.infer<typeof novaTurma>) {
     const [t] = await c.query<{ id: string }>(
       'insert into turmas (escola_id, nome, disciplina, ano, professor_id) values ($1, $2, $3, $4, $5) returning id',
       [s.escolaId, d.nome, d.disciplina, d.ano, d.professor])
+    return t
+  })
+}
+
+/** Turmas do ano mais recente, para o professor escolher. Traz só o nome, não os alunos. */
+export const listarSalas = (s: Sessao) => consultar<{ nome: string; ano: number }>(
+  `select distinct nome, ano from turmas
+    where escola_id = $1 and ano = (select max(ano) from turmas where escola_id = $1) order by nome`, [s.escolaId])
+
+/** O professor escolhe a turma e a matéria. Os alunos da turma entram junto. */
+export async function assumirMateria(s: Sessao, d: z.infer<typeof novaMateria>) {
+  await conferirPapel(s, s.usuarioId, 'professor')
+  return (await banco()).tx(async (c) => {
+    await conferirLimite(c, s, 'turmas')
+    const [sala] = await c.query<{ nome: string; ano: number }>('select nome, ano from turmas where escola_id = $1 and nome = $2 order by ano desc limit 1', [s.escolaId, d.turma])
+    if (!sala) throw naoEncontrado('Turma')
+    const [ja] = await c.query<{ professor: string }>(
+      `select u.nome professor from turmas t join usuarios u on u.id = t.professor_id
+        where t.escola_id = $1 and t.nome = $2 and t.ano = $3 and lower(t.disciplina) = lower($4)`, [s.escolaId, sala.nome, sala.ano, d.disciplina])
+    if (ja) throw new ErroHttp(409, `${d.disciplina} já existe nessa turma, com ${ja.professor}`)
+    const [t] = await c.query<{ id: string }>(
+      'insert into turmas (escola_id, nome, disciplina, ano, professor_id) values ($1, $2, $3, $4, $5) returning id', [s.escolaId, sala.nome, d.disciplina, sala.ano, s.usuarioId])
+    await c.query(
+      `insert into matriculas (escola_id, turma_id, aluno_id)
+       select distinct $1::uuid, $2::uuid, m.aluno_id from matriculas m join turmas t on t.id = m.turma_id
+        where t.escola_id = $1 and t.nome = $3 and t.ano = $4`, [s.escolaId, t.id, sala.nome, sala.ano])
     return t
   })
 }
