@@ -40,12 +40,12 @@ export async function ou404<T>(p: Promise<T>): Promise<T> {
 interface Contexto<P> { sessao: Sessao; params: P; corpo: <T>(esquema: ZodType<T>) => Promise<T>; req: Request }
 
 /** Envolve as rotas da API: sessão, perfil, validação e erros ficam em um lugar só. */
-export function rota<P = Record<string, string>>(papeis: Papel[] | 'publica', fn: (c: Contexto<P>) => Promise<unknown>, { comSenhaInicial = false } = {}) {
+export function rota<P = Record<string, string>>(papeis: Papel[] | 'publica', fn: (c: Contexto<P>) => Promise<unknown>, { comSenhaInicial = false, tipo = 'application/json' } = {}) {
   return async (req: Request, ctx: { params: Promise<any> }): Promise<Response> => {
     try {
-      // Só aceita JSON: formulário de outro site não consegue enviar esse tipo sem permissão (CSRF).
-      if (req.method !== 'GET' && !req.headers.get('content-type')?.startsWith('application/json'))
-        throw new ErroHttp(415, 'Envie os dados em JSON')
+      // Só aceita JSON (ou arquivo puro, onde a rota pede): formulário de outro site não consegue enviar esse tipo sem permissão (CSRF).
+      if (req.method !== 'GET' && !req.headers.get('content-type')?.startsWith(tipo))
+        throw new ErroHttp(415, `Envie os dados como ${tipo}`)
       const sessao = papeis === 'publica' ? null : await sessaoAtual()
       if (papeis !== 'publica') {
         if (!sessao) throw new ErroHttp(401, 'Entre na sua conta')
