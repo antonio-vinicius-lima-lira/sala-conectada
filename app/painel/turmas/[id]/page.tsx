@@ -16,7 +16,8 @@ export default async function Turma({ params }: { params: Promise<{ id: string }
   const professor = t.professorId === s.usuarioId; const aluno = s.papel === 'aluno'; const eu = notas[0]
   return (
     <>
-      <div><p><Link href="/painel">Turmas</Link></p><h1>{t.disciplina}</h1><p>{t.nome}, {t.ano}. {t.professor}</p></div>
+      <div><p><Link href="/painel">Turmas</Link></p><h1>{t.disciplina}</h1><p>{t.nome}, {t.ano}. {t.professor}</p>
+        {(professor || aluno) && <p className="entrada"><Link className="botao" href={`/painel/turmas/${id}/chat`}>Chat da turma</Link></p>}</div>
       {aluno && eu && <dl className="numeros"><div><dd>{eu.media === null ? '–' : num(eu.media)}</dd><dt>Minha média, de 0 a 10</dt></div>
         <div><dd>{eu.frequencia === null ? '–' : `${eu.frequencia}%`}</dd><dt>Minha frequência</dt></div><div><dd>{eu.faltas}</dd><dt>Minhas faltas</dt></div></dl>}
       <div className={aluno ? 'pilha' : 'colunas'}>
