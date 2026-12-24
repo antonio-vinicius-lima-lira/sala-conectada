@@ -16,4 +16,9 @@ if (n === 0 && (!process.env.DATABASE_URL || process.argv.includes('--exemplo'))
   await criarExemplo()
   console.log('Dados fictícios criados')
 }
+if (process.argv.includes('--exemplo')) {
+  const { criarTurmasExemplo } = await import('../lib/turmas-exemplo.ts')
+  const r = await criarTurmasExemplo()
+  if (r) console.log(`Turmas de exemplo: ${r.turmas} criadas, ${r.alunos} alunos fictícios`)
+}
 await b.fechar()
