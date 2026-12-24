@@ -1,0 +1,78 @@
+import { cookies } from 'next/headers'
+import { notFound, redirect } from 'next/navigation'
+import { ZodError, type ZodType } from 'zod'
+import type { Papel } from './config.ts'
+import { buscarSessao, type Sessao } from './contas.ts'
+import { ErroHttp, proibido } from './erros.ts'
+
+const COOKIE = 'sessao'
+
+export async function gravarCookie(token: string) {
+  ;(await cookies()).set(COOKIE, token, {
+    httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 7 * 86400,
+  })
+}
+export async function lerCookie() { return (await cookies()).get(COOKIE)?.value }
+export async function apagarCookie() { (await cookies()).delete(COOKIE) }
+
+export async function sessaoAtual() {
+  const token = await lerCookie()
+  return token ? buscarSessao(token) : null
+}
+
+/** Para páginas: manda ao login quem não entrou e esconde o que o perfil não pode ver. */
+export async function exigir(...papeis: Papel[]): Promise<Sessao> {
+  const s = await sessaoAtual()
+  if (!s) redirect('/entrar')
+  if (s.trocarSenha) redirect('/senha')
+  if (papeis.length && !papeis.includes(s.papel)) notFound()
+  return s
+}
+
+/** Para páginas: transforma o erro 404 do serviço na página "não encontrado". */
+export async function ou404<T>(p: Promise<T>): Promise<T> {
+  try { return await p } catch (e) {
+    if ((e instanceof ErroHttp && e.status === 404) || (e as any)?.code === '22P02') notFound()
+    throw e
+  }
+}
+
+interface Contexto<P> { sessao: Sessao; params: P; corpo: <T>(esquema: ZodType<T>) => Promise<T>; req: Request }
+
+/** Envolve as rotas da API: sessão, perfil, validação e erros ficam em um lugar só. */
+export function rota<P = Record<string, string>>(papeis: Papel[] | 'publica', fn: (c: Contexto<P>) => Promise<unknown>, { comSenhaInicial = false } = {}) {
+  return async (req: Request, ctx: { params: Promise<any> }): Promise<Response> => {
+    try {
+      // Só aceita JSON: formulário de outro site não consegue enviar esse tipo sem permissão (CSRF).
+      if (req.method !== 'GET' && !req.headers.get('content-type')?.startsWith('application/json'))
+        throw new ErroHttp(415, 'Envie os dados em JSON')
+      const sessao = papeis === 'publica' ? null : await sessaoAtual()
+      if (papeis !== 'publica') {
+        if (!sessao) throw new ErroHttp(401, 'Entre na sua conta')
+        if (sessao.trocarSenha && !comSenhaInicial) throw new ErroHttp(403, 'Troque a senha inicial primeiro')
+        if (papeis.length && !papeis.includes(sessao.papel)) throw proibido()
+      }
+      const corpo = async <T>(esquema: ZodType<T>) => esquema.parse(await req.json().catch(() => null))
+      const r = await fn({ sessao: sessao as Sessao, params: await ctx.params, corpo, req })
+      return r instanceof Response ? r : Response.json(r ?? { ok: true }, { status: req.method === 'POST' ? 201 : 200 })
+    } catch (e) {
+      return responderErro(e)
+    }
+  }
+}
+
+function responderErro(e: unknown) {
+  const erro = (status: number, mensagem: string) => Response.json({ erro: mensagem }, { status })
+  if (e instanceof ErroHttp) return erro(e.status, e.message)
+  if (e instanceof ZodError) {
+    const i = e.issues[0]
+    return erro(422, i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message)
+  }
+  switch ((e as any)?.code) {
+    case '23505': return erro(409, 'Esse registro já existe')
+    case '23503': return erro(422, 'Registro ligado não encontrado nesta escola')
+    case '22P02': return erro(404, 'Não encontrado')
+  }
+  console.error(e)
+  return erro(500, 'Erro no servidor')
+}

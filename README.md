@@ -1,0 +1,87 @@
+# Sala Conectada
+
+Sistema para professores e alunos: turmas, chamada, atividades com prazo, correção, média e frequência.
+
+Projeto de portfólio de Antônio Vinicius Lima Lira, inspirado na rotina de uma escola técnica. Não é um sistema oficial de nenhuma instituição. Pessoas e contatos de exemplo são fictícios.
+
+![Tela do sistema](docs/tela.png)
+
+**Tecnologias:** Next.js (App Router e Route Handlers), TypeScript, React, PostgreSQL, Zod e Vitest.
+
+## O que faz
+
+- **Professor:** faz a chamada, cria atividades e corrige com comentário.
+- **Aluno:** vê o que vence primeiro, entrega, reenvia até o prazo e acompanha média e frequência.
+- **Administrativo:** consulta chamada, notas e faltas de toda a escola, sem alterar.
+- **Contas individuais:** login e senha inicial por aluno, em bilhetes para imprimir, com troca obrigatória no primeiro acesso.
+- **Gestor:** importa turmas e alunos de uma planilha do Excel (colunas Nome, Turma e, se quiser, Disciplinas), cria usuários, turmas e matrículas. O plano grátis vai até 20 turmas.
+
+É um SaaS: cada escola cria a própria conta, tem um plano com limite e só enxerga os próprios dados. A cobrança do plano pago ainda não foi implementada.
+
+## Rodar no computador
+
+Precisa só do Node.js 22.18 ou mais novo. Não precisa instalar banco: sem configuração, o sistema usa um PostgreSQL embutido (PGlite).
+
+```
+npm install
+npm run dev
+```
+
+Abra http://localhost:3000 e entre com professora@exemplo.br, aluno1@exemplo.br, administrativo@exemplo.br, gestor@exemplo.br. A senha é `sala-exemplo`.
+
+Para recomeçar do zero, pare o sistema e apague a pasta `.dados`.
+
+## Testes
+
+```
+npm test
+```
+
+São 19 testes, que rodam em um PostgreSQL de verdade: embutido no computador e versão 16 no GitHub Actions.
+
+## Como foi organizado
+
+| Pasta | O que tem |
+|---|---|
+| `db/` | Tabelas e índices em SQL, aplicados em ordem por `lib/migrar.ts` |
+| `lib/sala.ts` | Regras do sistema e consultas SQL |
+| `lib/contas.ts` | Escolas, usuários, login e limite do plano |
+| `lib/web.ts` | Sessão, permissão, validação e erros de todas as rotas |
+| `app/api/` | Rotas da API |
+| `app/painel/` | Telas |
+
+## API
+
+Todas pedem login e recebem JSON.
+
+| Método | Rota |
+|---|---|
+| GET, POST | `/api/turmas` |
+| GET, POST | `/api/turmas/:id/alunos` |
+| GET, POST | `/api/turmas/:id/aulas` |
+| GET, POST | `/api/turmas/:id/atividades` |
+| POST | `/api/turmas/importar` |
+| POST | `/api/acessos` |
+| GET | `/api/alunos/:id` |
+| POST | `/api/usuarios/:id/senha` |
+| PUT | `/api/senha` |
+| PUT | `/api/atividades/:id/entrega` |
+| PUT | `/api/atividades/:id/notas` |
+| GET, POST | `/api/usuarios` |
+
+## Decisões
+
+- **A planilha é lida no navegador** e só nome, turma e disciplina vão para o servidor. A importação é tudo ou nada e pode ser repetida sem duplicar.
+- **A chamada inteira é gravada em uma transação.** Refazer a do mesmo dia corrige a anterior (`on conflict do update`).
+- **O aluno só recebe a própria nota.** O filtro fica no SQL, não na tela (`boletim`, em `lib/sala.ts`).
+- **Atividade vencida sem entrega conta zero** na média; atividade ainda não corrigida não conta.
+- **Uma escola não acessa dados da outra.** As consultas filtram pela escola da sessão, e chaves estrangeiras compostas (`escola_id, id`) ligam os cadastros principais, então o banco recusa misturas nelas.
+- **Senha com scrypt, sessão em cookie `HttpOnly`** e só o hash do token no banco. Cinco erros de senha bloqueiam o e-mail por 15 minutos.
+
+## Publicar
+
+1. Crie um banco PostgreSQL, por exemplo no Neon.
+2. Importe este repositório na Vercel e cadastre a variável `DATABASE_URL` com o endereço do banco. Para uma demonstração pública, cadastre também `DEMO=1`.
+3. Publique. O comando `vercel-build` cria as tabelas e, em um banco vazio, os dados fictícios.
+
+Antes de usar com alunos reais, a escola precisa autorizar e definir as regras de LGPD: quem acessa, por quanto tempo guarda e como apaga.

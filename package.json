@@ -1,0 +1,37 @@
+{
+  "name": "sala-conectada",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "banco": "node scripts/banco.ts",
+    "banco:exemplo": "node scripts/banco.ts --exemplo",
+    "dev": "node scripts/banco.ts && next dev -H localhost",
+    "build": "next build",
+    "start": "next start",
+    "tipos": "tsc --noEmit",
+    "test": "vitest run",
+    "vercel-build": "node scripts/banco.ts --exemplo && next build"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@fontsource-variable/figtree": "^5.3.1",
+    "next": "^16.5.3",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "read-excel-file": "^9.3.32",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "5.9",
+    "vitest": "^5.1.2"
+  }
+}
