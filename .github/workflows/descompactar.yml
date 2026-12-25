@@ -1,0 +1,15 @@
+name: descompactar
+on: push
+permissions:
+  contents: write
+jobs:
+  abrir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          test -f atualizacao.zip || exit 0
+          unzip -qo atualizacao.zip && rm -f atualizacao.zip
+          git config user.name "Antônio Vinicius Lima Lira"
+          git config user.email "antonio-vinicius-lima-lira@users.noreply.github.com"
+          git add -A && git commit -m "Backup dos dados da escola em Excel" && git push
