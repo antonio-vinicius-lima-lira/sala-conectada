@@ -20,6 +20,7 @@ export const app = {
     { href: '/painel/acessos', rotulo: 'Contas dos alunos', papeis: [CADASTRO] },
     { href: '/painel/importar', rotulo: 'Importar', papeis: [CADASTRO] },
     { href: '/painel/usuarios', rotulo: 'Equipe', papeis: CONTAS },
+    { href: '/painel/backup', rotulo: 'Backup', papeis: CONTAS },
   ] as { href: string; rotulo: string; papeis?: Papel[] }[],
   exemplo: [
     { rotulo: 'Professora', email: 'professora@exemplo.br' },
